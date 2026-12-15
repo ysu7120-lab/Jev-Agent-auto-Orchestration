@@ -72,7 +72,7 @@ import type { WireAnswers, WireQuestion } from './jev-ask'
 import { compactMessages, detachKept, sizeOf } from './compaction'
 import type { CompactMessage } from './compaction'
 import { pruneArchives, topicPrune } from './topic'
-import { findSessionTool, movedNotice, sessionInput, sessionStarted, sessionTitle } from './session'
+import { findSessionTool, movedNotice, sessionInput, sessionStarted, sessionTitle, startedSessionId } from './session'
 import { SPEC_FORMAT, EXAMPLE_SPEC, generateFiles, safeRelativeDir, validateServiceSpec } from './backend'
 import { planRender, renderHtml, renderMarkdown } from './render'
 import {
@@ -95,6 +95,7 @@ import {
   stickyMainModel,
   parseMode,
   pendingDecisions,
+  isTypedRequest,
   recentFrom,
   summaryLine,
 } from './policy'
@@ -114,7 +115,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.10.0'
+const PLUGIN_VERSION = '0.10.1'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -667,6 +668,18 @@ async function ledgerSummary($: EngineInterface, config: Config, state: State): 
  * (option off, not a clear shift, no session tool in this host, a refusal),
  * and the request then stays here with the usual recommendation.
  */
+/**
+ * D-023: only the person's own request is ever moved. The app also submits
+ * prompts nobody typed (a started session's "finished a turn" note, a
+ * reminder), and in the desktop app those carry the same origin as a typed
+ * one, so the text is checked too: what the engine writes starts with a tag.
+ */
+function personTyped(e: { text: string; origin?: { kind?: string } }): boolean {
+  const kind = e.origin?.kind
+  if (kind !== undefined && kind !== 'composer' && kind !== 'bridge' && kind !== 'sdk') return false
+  return isTypedRequest(e.text)
+}
+
 async function openNewSession($: EngineInterface, config: Config, state: State, request: string, decision: Decision): Promise<string | null> {
   if (!config.autoNewSession || decision.placement !== 'session') return null
   const continuity = decision.raw.continuity
@@ -681,7 +694,7 @@ async function openNewSession($: EngineInterface, config: Config, state: State, 
       return null
     }
     state.sessionsOpened += 1
-    return movedNotice(sessionTitle(request), config.locale)
+    return movedNotice(sessionTitle(request), config.locale, startedSessionId(ran.text))
   } catch (error) {
     if (config.logDecisions) $.ui.log(`${TAG} new session failed (${String(error)}); the request stays here`)
     return null
@@ -708,7 +721,7 @@ function statusText(config: Config, state: State, enabled: boolean): string {
 }
 
 /** The band's value for one decision: the labels the sentences read and the numbers line, nothing the user typed. */
-function bandState(decision: Decision | null, shadow: boolean, ms: number, numbers: string): BandState {
+function bandState(decision: Decision | null, shadow: boolean, ms: number, numbers: string, opened = false): BandState {
   const view: BandState['decision'] = decision && {
     kind: decision.kind,
     kindConf: decision.kindConf,
@@ -720,6 +733,7 @@ function bandState(decision: Decision | null, shadow: boolean, ms: number, numbe
     effort: decision.effort,
     confirm: decision.confirm,
     ...(decision.unknownRole ? { unknownRole: decision.unknownRole } : {}),
+    ...(opened ? { opened: true as const } : {}),
   }
   return { decision: view, shadow, ms: Math.round(ms), numbers }
 }
@@ -1074,11 +1088,13 @@ export const register: Register = (on, options) => {
     // In shadow mode the decision is recorded and logged but never applied:
     // the turn runs as the engine built it.
     // D-023: a request on another subject goes to a session of its own, and never enters this one.
-    const moved = active && decision ? await openNewSession($, config, state, e.text, decision) : null
+    const moved = active && decision && personTyped(e) ? await openNewSession($, config, state, e.text, decision) : null
     state.lastAnswers = active && !moved ? answers : null
     if (!moved) pending.put(active ? decision : null)
     const technical = `${describeDecision(decision, ms)}${active ? '' : ' · shadow'}${offer !== null ? ' · offer' : ''}`
-    const plain = plainDecision(decision, ms, { locale: config.locale, shadow: !active, provider: config.provider })
+    // The line says what happened: a session that was opened is not "suggested".
+    const shown = decision && moved ? { ...decision, opened: true as const } : decision
+    const plain = plainDecision(shown, ms, { locale: config.locale, shadow: !active, provider: config.provider })
     const numbers = decision ? summaryLine(decision) : describeDecision(null, null)
     remember(state, { plain, numbers })
     if (config.logDecisions) {
@@ -1090,7 +1106,7 @@ export const register: Register = (on, options) => {
       }
     }
     try {
-      await update($, band, () => bandState(decision, !active, ms, numbers))
+      await update($, band, () => bandState(decision, !active, ms, numbers, moved !== null))
     } catch {
       // the band is a display; a state write that fails never touches routing
     }

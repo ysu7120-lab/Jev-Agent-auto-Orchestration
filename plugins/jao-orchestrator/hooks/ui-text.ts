@@ -17,7 +17,10 @@ export type Provider = 'typesafe' | 'builtin'
 export type DecisionView = Pick<
   Decision,
   'kind' | 'kindConf' | 'advisory' | 'flags' | 'placement' | 'role' | 'model' | 'effort' | 'confirm' | 'unknownRole' | 'mainIsTop'
->
+> & {
+  /** D-023: the session was opened (the request moved), not only suggested. */
+  opened?: true
+}
 
 /** The work's nature in a word a person recognises. */
 export function kindLabel(kind: Kind, locale: Locale): string {
@@ -85,6 +88,7 @@ export function placementText(decision: DecisionView, locale: Locale): string {
     case 'background':
       return ko ? `${who} 를 백그라운드로 (${tail})` : `${who} in the background (${tail})`
     case 'session':
+      if (decision.opened) return ko ? '새 세션으로 옮김 (주제가 바뀜)' : 'moved to a new session (topic changed)'
       return ko ? '새 세션 권고 (주제가 바뀜)' : 'new session suggested (topic changed)'
   }
 }
@@ -136,6 +140,7 @@ export function shortHead(decision: DecisionView, locale: Locale): string {
     case 'background':
       return ko ? `JAO · ${kind} → ${who} 백그라운드 (${tail})` : `JAO · ${kind} → ${who} in the background (${tail})`
     case 'session':
+      if (decision.opened) return ko ? `JAO · ${kind} → 새 세션으로 옮김` : `JAO · ${kind} → moved to a new session`
       return ko ? `JAO · ${kind} → 새 세션 권고` : `JAO · ${kind} → new session suggested`
   }
 }
@@ -154,6 +159,7 @@ export function plainStatus(decision: DecisionView | null, mainEffort: Effort | 
     case 'background':
       return ko ? `JAO · ${who} 백그라운드 · ${tail}` : `JAO · ${who} in the background · ${tail}`
     case 'session':
+      if (decision.opened) return ko ? 'JAO · 새 세션으로 옮김' : 'JAO · moved to a new session'
       return ko ? 'JAO · 새 세션 권고' : 'JAO · new session suggested'
   }
 }

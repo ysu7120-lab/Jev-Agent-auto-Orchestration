@@ -22,6 +22,8 @@ export type BandDecision = {
   effort: 'low' | 'medium' | 'high' | 'xhigh'
   confirm: boolean
   unknownRole?: string
+  /** D-023: the new session was opened, not only suggested. */
+  opened?: true
 }
 
 export type BandState = {
