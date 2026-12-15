@@ -328,6 +328,53 @@ function withoutHandle<T extends CompactMessage>(m: T): T {
   return copy
 }
 
+/**
+ * The cut as the engine can keep it across a restart.
+ *
+ * A message handed up with its engine handle is written back as a copy of the
+ * engine's own row, and two things in that copy point at the conversation from
+ * before the compaction (seen live on 2.1.345): a tool result stays linked to
+ * the assistant message it first answered, and an assistant message keeps the
+ * id of the model response it came from. A session resumed from the transcript
+ * follows both: it read the old conversation again through the first (the
+ * dropped answers were back, the context larger than before the compaction),
+ * and every kept answer twice through the second.
+ *
+ * A message handed up without its handle is built anew from its role, text and
+ * tool blocks and carries neither. So tool results always go up without it, and
+ * so do the assistant messages when the conversation is at rest (`/compact`, a
+ * plugin's own): their thinking, which the engine no longer sends after a
+ * compaction, goes with the handle, and a message that was thinking alone has
+ * nothing left to build it from. A compaction at the engine's threshold can
+ * fall inside a turn, whose assistant messages must stand as they are, so
+ * there the messages from the last typed prompt on keep their handles.
+ */
+export function detachKept<T extends CompactMessage>(messages: readonly T[], atRest: boolean): T[] {
+  let tail = messages.length
+  if (!atRest) {
+    tail = 0
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i]
+      if (m && m.role === 'user' && m.text.trim() && !(m.toolResults && m.toolResults.length > 0)) {
+        tail = i
+        break
+      }
+    }
+  }
+  const out: T[] = []
+  messages.forEach((m, i) => {
+    if (m.handle === undefined) return void out.push(m)
+    if (m.role === 'user') {
+      // A person's prompt stands as the engine has it; a tool result is rebuilt.
+      return void out.push(m.toolResults && m.toolResults.length > 0 ? withoutHandle(m) : m)
+    }
+    if (i >= tail) return void out.push(m)
+    if (!m.text.trim() && !(m.toolUses && m.toolUses.length > 0)) return
+    out.push(withoutHandle(m))
+  })
+  return out
+}
+
 /** The transcript with the verdicts applied. Messages nothing happened to come back as the same objects (they keep their engine handle). */
 export function applyVerdicts<T extends CompactMessage>(messages: readonly T[], calls: readonly CallInfo[], verdicts: ReadonlyMap<string, CallVerdict>, headChars: number): T[] {
   const byUse = new Map(calls.map((c) => [c.toolUseId, c]))

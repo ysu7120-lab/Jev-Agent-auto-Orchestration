@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -69,13 +69,13 @@
     "recordStats": {
       "type": "boolean",
       "title": "Record a decision log",
-      "description": "Append one JSONL line per classification (labels, numbers, hashes — never the prompt text) under <config root>/jao/stats.jsonl, for /jao stats and offline analysis",
+      "description": "Append one JSONL line per classification (labels, numbers, hashes — never the prompt text) to stats.jsonl in the plugin's data folder, for /jao stats and offline analysis",
       "default": false
     },
     "ledgerPath": {
       "type": "string",
       "title": "Log file path",
-      "description": "Where the log is written; empty uses <config root>/jao/stats.jsonl",
+      "description": "Where the log is written; empty uses stats.jsonl in the plugin's data folder (~/.claude/plugins/data/…)",
       "default": ""
     },
     "breakerLimit": {
@@ -270,7 +270,7 @@
     "renderDir": {
       "type": "string",
       "title": "Render: HTML folder",
-      "description": "Where /jao render html writes its file; empty uses <config root>/jao/render.",
+      "description": "Where /jao render html writes its file; empty uses render/ in the plugin's data folder (~/.claude/plugins/data/…).",
       "default": ""
     },
     "backendEnabled": {
@@ -326,6 +326,60 @@
       "title": "Extensions: latency budget (ms)",
       "description": "How long /jao render waits for Jev; compaction waits three times as long per request.",
       "default": 8000
+    },
+    "compactByTopic": {
+      "type": "boolean",
+      "title": "Compact by topic with Jev",
+      "description": "D-022 extension, off by default. When the conversation is compacted, segments that are clearly off the session's subject are cut out instead of being carried in the summary: the conversation is split into segments (one per request you typed, with the assistant's work on it) and Jev judges each one — is it a side question from a different field than the session's work (lunch, weather, stock prices in a coding session)? Other tasks, files, general questions and decisions in the same field are kept; the aim is to clear what obviously does not belong, not to trim finely. Of a dropped segment your prompt stays and the assistant's replies and tool calls become one stub that says how much was left out and where the original is. Nothing is summarised, and a segment whose original cannot be saved is kept. Falls back to the engine's summary on any failure or when too little is saved. Sends an outline of the conversation (each request cut to 300 characters, the last reply's head, tool names, sizes) to the Jev API and needs a TypeSafe key.",
+      "default": false
+    },
+    "topicDropThreshold": {
+      "type": "number",
+      "title": "Topic compaction: drop threshold",
+      "description": "A segment is dropped only when Jev's probability that it is a side question off the session's field reaches this. On a live probe (jev-1.14.0, a coding session) lunch, weather and stock questions scored 0.97-0.98 and other work in the same field 0.02-0.11. Lower drops more; never below 0.5.",
+      "default": 0.8
+    },
+    "topicKeepRecentSegments": {
+      "type": "number",
+      "title": "Topic compaction: newest segments left alone",
+      "description": "The newest N segments (your latest requests and their work) are never touched.",
+      "default": 2
+    },
+    "topicArchive": {
+      "type": "boolean",
+      "title": "Topic compaction: save what is taken out",
+      "description": "Write each dropped segment, whole, to a markdown file the stub points to, so the model (or you) can read it back. Off drops without a copy.",
+      "default": true
+    },
+    "topicArchiveDir": {
+      "type": "string",
+      "title": "Topic compaction: archive folder",
+      "description": "Where dropped segments are saved, one subfolder per compaction; empty uses topics/ in the plugin's data folder (~/.claude/plugins/data/…).",
+      "default": ""
+    },
+    "topicArchiveKeep": {
+      "type": "number",
+      "title": "Topic compaction: archives kept",
+      "description": "How many topic compactions that saved originals stay in the archive folder, counted across all sessions (the folder is shared); after such a compaction, the older compaction folders are removed (only the <time>/sN.md files the archive wrote). A stub in a long-running conversation can then point at a file that is gone. 0 keeps everything.",
+      "default": 20
+    },
+    "autoNewSession": {
+      "type": "boolean",
+      "title": "Open a new session for a request on another subject",
+      "description": "Instead of suggesting a new session, start one with the request as its task, and keep the request out of this conversation. Only for a substantial request (build, analyze, research, plan) whose continuity with your recent requests is clearly low. Needs the desktop app's session tool; anywhere else, or if it is refused, the request stays here with the usual suggestion. Off by default.",
+      "default": false
+    },
+    "autoNewSessionBelow": {
+      "type": "number",
+      "title": "New session: continuity below",
+      "description": "Open the session only when the continuity score (0-1) is under this; lower is stricter. The suggestion's own threshold is 0.3; 0.15 left no wrong suggestion in 568 of the author's real prompts.",
+      "default": 0.15
+    },
+    "autoNewSessionMax": {
+      "type": "number",
+      "title": "New session: most per conversation",
+      "description": "At most this many sessions are opened from one conversation; later ones stay here with the suggestion.",
+      "default": 3
     }
   }
 }

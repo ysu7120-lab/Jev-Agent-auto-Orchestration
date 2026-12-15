@@ -32,6 +32,9 @@
  *                  Jev-backed Node service                        backendEnabled
  *   session.compact  replaces the engine's summary with Jev's keep/drop
  *                  verdicts on tool calls, everything kept verbatim compactWithJev
+ *                  and/or drops segments off the session's field (original
+ *                  archived, a stub left)
+ *                                                                  compactByTopic
  *
  * What it writes in the transcript is shaped by `logStyle`: `plain` (a
  * sentence a newcomer can read), `technical` (the numbers line) or `both`.
@@ -66,8 +69,10 @@ import { DEFAULT_POLICY, INTENTS, SPEC_VERSION } from './generated'
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, averageAnswers, builtinAnswers, endpoint, parseAnswers, requestBody, requestHeaders } from './jev'
 import { askBody, parseWireAnswers } from './jev-ask'
 import type { WireAnswers, WireQuestion } from './jev-ask'
-import { compactMessages } from './compaction'
+import { compactMessages, detachKept, sizeOf } from './compaction'
 import type { CompactMessage } from './compaction'
+import { pruneArchives, topicPrune } from './topic'
+import { findSessionTool, movedNotice, sessionInput, sessionStarted, sessionTitle } from './session'
 import { SPEC_FORMAT, EXAMPLE_SPEC, generateFiles, safeRelativeDir, validateServiceSpec } from './backend'
 import { planRender, renderHtml, renderMarkdown } from './render'
 import {
@@ -109,7 +114,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.9.2'
+const PLUGIN_VERSION = '0.10.0'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -174,6 +179,20 @@ interface Config {
   compactTruncateHead: number
   /** Latency budget of the extensions' Jev calls (render, compaction), in ms. */
   extensionTimeoutMs: number
+  /** D-022: drop segments of the conversation that are clearly off the session's subject. */
+  compactByTopic: boolean
+  topicDropThreshold: number
+  topicKeepRecentSegments: number
+  topicArchive: boolean
+  topicArchiveDir: string
+  /** D-022: how many compactions' worth of archived segments are kept; older ones are removed. 0 keeps all. */
+  topicArchiveKeep: number
+  /** D-023: open the new session instead of suggesting it, for a request that moves to another subject. */
+  autoNewSession: boolean
+  /** D-023: only when the continuity score is under this (stricter than the policy's `offTopic`). */
+  autoNewSessionBelow: number
+  /** D-023: at most this many sessions opened per conversation. */
+  autoNewSessionMax: number
 }
 
 /** How the transcript lines read: a sentence, the numbers line, or the sentence with the numbers under it. */
@@ -187,6 +206,8 @@ interface Remembered {
 
 /** What the module keeps between hooks. Single slots: main-loop turns run one at a time. */
 interface State {
+  /** D-023: sessions this conversation has opened so far. */
+  sessionsOpened: number
   /** Read from $.store once per process; /jao on|off writes both. */
   enabled: boolean | null
   /** Samples that reached the last classification (for the ledger). */
@@ -313,6 +334,15 @@ function readConfig(options: Record<string, unknown>): Config {
     compactMaxRequestTokens: Math.max(4000, Math.floor(number('compactMaxRequestTokens', 30000))),
     compactTruncateHead: Math.max(50, Math.floor(number('compactTruncateHead', 300))),
     extensionTimeoutMs: Math.max(1000, Math.floor(number('extensionTimeoutMs', 8000))),
+    compactByTopic: flag('compactByTopic', false),
+    topicDropThreshold: Math.min(1, Math.max(0.5, number('topicDropThreshold', 0.8))),
+    topicKeepRecentSegments: Math.max(1, Math.floor(number('topicKeepRecentSegments', 2))),
+    topicArchive: flag('topicArchive', true),
+    topicArchiveDir: text('topicArchiveDir', ''),
+    topicArchiveKeep: Math.max(0, Math.floor(number('topicArchiveKeep', 20))),
+    autoNewSession: flag('autoNewSession', false),
+    autoNewSessionBelow: Math.min(1, Math.max(0, number('autoNewSessionBelow', 0.15))),
+    autoNewSessionMax: Math.max(1, Math.floor(number('autoNewSessionMax', 3))),
   }
 }
 
@@ -465,9 +495,26 @@ async function nthAssistantText($: EngineInterface, n: number): Promise<string |
 /** A folder for generated files: the option, else `<config root>/jao/<leaf>`; null when neither is known. */
 async function dataDir($: EngineInterface, configured: string, leaf: string): Promise<string | null> {
   if (configured) return configured.replace(/[\\/]+$/, '')
+  const root = await dataRoot($)
+  return root ? `${root}/${leaf}` : null
+}
+
+/**
+ * Where this plugin keeps its files when an option names no place: the plugin's
+ * own data folder (kept across updates; the engine makes it), else
+ * `<config root>/jao` in the sessions that have a config root. An ordinary
+ * session has none, which left every default location unknown before 0.10.0.
+ */
+async function dataRoot($: EngineInterface): Promise<string | null> {
+  try {
+    const data = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
+    if (typeof data === 'string' && data.trim()) return data.trim().replace(/[\\/]+$/, '')
+  } catch {
+    // no data folder here; try the config root
+  }
   try {
     const root = (await $.session.info()).configRoot
-    return root ? `${root.replace(/[\\/]+$/, '')}/jao/${leaf}` : null
+    return root ? `${root.replace(/[\\/]+$/, '')}/jao` : null
   } catch {
     return null
   }
@@ -539,20 +586,15 @@ async function readOffer($: EngineInterface, state: State): Promise<string | nul
   }
 }
 
-/** Where the ledger lives: the option, else `<config root>/jao/stats.jsonl`. Resolved once; null when neither is known. */
+/** Where the ledger lives: the option, else `stats.jsonl` in the plugin's data folder. Resolved once; null when neither is known. */
 async function ledgerFile($: EngineInterface, config: Config, state: State): Promise<string | null> {
   if (state.ledgerFile !== '') return state.ledgerFile
   if (config.ledgerPath) {
     state.ledgerFile = config.ledgerPath
     return state.ledgerFile
   }
-  try {
-    const info = await $.session.info()
-    const root = info.configRoot
-    state.ledgerFile = root ? `${root.replace(/[\\/]+$/, '')}/jao/stats.jsonl` : null
-  } catch {
-    state.ledgerFile = null
-  }
+  const root = await dataRoot($)
+  state.ledgerFile = root ? `${root}/stats.jsonl` : null
   return state.ledgerFile
 }
 
@@ -619,6 +661,33 @@ async function ledgerSummary($: EngineInterface, config: Config, state: State): 
   ].join('\n')
 }
 
+/**
+ * D-023. Starts the new session for a request the policy placed in `session`
+ * and returns the notice for the dropped prompt; null when nothing was opened
+ * (option off, not a clear shift, no session tool in this host, a refusal),
+ * and the request then stays here with the usual recommendation.
+ */
+async function openNewSession($: EngineInterface, config: Config, state: State, request: string, decision: Decision): Promise<string | null> {
+  if (!config.autoNewSession || decision.placement !== 'session') return null
+  const continuity = decision.raw.continuity
+  if (continuity === null || continuity === undefined || continuity >= config.autoNewSessionBelow) return null
+  if (state.sessionsOpened >= config.autoNewSessionMax) return null
+  try {
+    const tool = findSessionTool((await $.tool.list()).map((t) => t.name))
+    if (!tool) return null
+    const ran = await $.agent.call({ tool, input: sessionInput(request, config.locale) })
+    if (!sessionStarted(ran)) {
+      if (config.logDecisions) $.ui.log(`${TAG} new session not opened (${String(ran.deny ?? ran.text ?? '').slice(0, 120)}); the request stays here`)
+      return null
+    }
+    state.sessionsOpened += 1
+    return movedNotice(sessionTitle(request), config.locale)
+  } catch (error) {
+    if (config.logDecisions) $.ui.log(`${TAG} new session failed (${String(error)}); the request stays here`)
+    return null
+  }
+}
+
 function remember(state: State, entry: Remembered): void {
   state.recentDecisions.push(entry)
   if (state.recentDecisions.length > 8) state.recentDecisions.shift()
@@ -633,7 +702,7 @@ function statusText(config: Config, state: State, enabled: boolean): string {
     `tiers: fast=${p.tiers.fast} balanced=${p.tiers.balanced} deep=${p.tiers.deep} apex=${p.tiers.apex}${p.apexEnabled ? '' : ' (off)'}`,
     `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} contextWindow=${config.contextWindow}`,
     `ledger: ${config.recordStats ? (state.ledgerFile || '(resolved on first write)') : 'off (recordStats)'}`,
-    `extensions: render=${config.renderEnabled ? 'on' : 'off'} backend=${config.backendEnabled ? 'on' : 'off'} compaction=${config.compactWithJev ? 'on' : 'off'}`,
+    `extensions: render=${config.renderEnabled ? 'on' : 'off'} backend=${config.backendEnabled ? 'on' : 'off'} compaction=${config.compactWithJev ? 'tools' : 'off'}${config.compactByTopic ? '+topic' : ''}`,
     last ? `last: ${last.plain}` : 'last: none yet',
   ].join('\n')
 }
@@ -761,6 +830,7 @@ export const register: Register = (on, options) => {
   const config = readConfig(options)
   const pending = pendingDecisions()
   const state: State = {
+    sessionsOpened: 0,
     enabled: null,
     lastSamples: 1,
     announced: false,
@@ -865,50 +935,97 @@ export const register: Register = (on, options) => {
     return { result: { ok: !text.startsWith('✗') }, content: [{ type: 'text', text }] }
   })
 
-  // --- D-020: compaction by verdict instead of by summary ----------------------
+  // --- D-020 / D-022: compaction by verdict instead of by summary ---------------
+  // Two passes over the same transcript, each its own switch: first whole
+  // segments that are off the session's field (compactByTopic), then single
+  // tool calls and results that are stale (compactWithJev). Anything that goes
+  // wrong hands the compaction back to the engine; with too small a saving the
+  // engine summarises what the passes left.
   on('session.compact', async ($, e, next) => {
     // Only the main conversation's own compactions (manual /compact, the engine's
     // threshold, a plugin's); a precompute would spend Jev calls for a result the
     // conversation may not keep, and a subagent's transcript is not the person's.
-    if (!config.compactWithJev || e.trigger === 'precompute' || e.agentId) return next(e)
+    if (!(config.compactWithJev || config.compactByTopic) || e.trigger === 'precompute' || e.agentId) return next(e)
     if (!(await isEnabled($, config, state))) return next(e)
+    const ko = config.locale === 'ko'
     const tell = (line: string) => {
       if (config.logDecisions) $.ui.log(`${TAG} ${line}`)
     }
-    try {
-      if (config.provider !== 'typesafe') {
-        tell(config.locale === 'ko' ? '문맥 압축: TypeSafe 키가 없어 엔진 기본 요약을 씁니다' : 'compaction: no TypeSafe key, using the built-in summary')
-        return next(e)
-      }
-      const started = await $.clock.now()
-      const out = await compactMessages(e.messages as unknown as CompactMessage[], (jevState, questions) => jevAsk($, config, state, jevState, questions, config.extensionTimeoutMs * 3), {
-        keepThreshold: config.compactKeepThreshold,
-        preserveRecentMessages: config.compactPreserveRecent,
-        maxStateTokens: config.compactMaxStateTokens,
-        maxRequestTokens: config.compactMaxRequestTokens,
-        truncateHeadChars: config.compactTruncateHead,
-        locale: config.locale,
-      })
-      const s = out.stats
-      const pct = Math.round(s.reduction * 100)
-      const ms = (await $.clock.now()) - started
-      if (s.reduction < config.compactMinReduction) {
-        tell(
-          config.locale === 'ko'
-            ? `문맥 압축: 줄어든 양이 ${pct}% 로 기준(${Math.round(config.compactMinReduction * 100)}%) 미만이라 엔진 기본 요약을 씁니다 (도구 호출 ${s.calls}개)`
-            : `compaction: only ${pct}% smaller (bar ${Math.round(config.compactMinReduction * 100)}%), using the built-in summary (${s.calls} tool calls)`,
-        )
-        return next(e)
-      }
-      tell(
-        config.locale === 'ko'
-          ? `문맥 압축(Jev): 도구 호출 ${s.calls}개 중 유지 ${s.kept} · 앞부분만 ${s.truncated} · 제거 ${s.dropped}${s.unanswered ? ` · 미응답 ${s.unanswered}(그대로 둠)` : ''} · 약 ${s.tokensBefore.toLocaleString()} → ${s.tokensAfter.toLocaleString()} 토큰 (−${pct}%) · 요청 ${s.requests}회 · ${(ms / 1000).toFixed(1)}s`
-          : `compaction (Jev): of ${s.calls} tool calls kept ${s.kept} · head only ${s.truncated} · dropped ${s.dropped}${s.unanswered ? ` · unanswered ${s.unanswered} (left as is)` : ''} · ~${s.tokensBefore.toLocaleString()} → ${s.tokensAfter.toLocaleString()} tokens (−${pct}%) · ${s.requests} request(s) · ${(ms / 1000).toFixed(1)}s`,
-      )
-      return { messages: out.messages as unknown as typeof e.messages }
-    } catch (error) {
-      tell(config.locale === 'ko' ? `문맥 압축 실패 — 엔진 기본 요약으로 넘깁니다 (${String(error instanceof Error ? error.message : error)})` : `compaction failed, using the built-in summary (${String(error instanceof Error ? error.message : error)})`)
+    const hand = (why: string) => {
+      tell(ko ? `${why} — 엔진 기본 요약으로 넘깁니다` : `${why} — using the built-in summary`)
       return next(e)
+    }
+    try {
+      if (config.provider !== 'typesafe') return hand(ko ? '문맥 압축: TypeSafe 키가 없음' : 'compaction: no TypeSafe key')
+      const started = await $.clock.now()
+      const original = e.messages as unknown as CompactMessage[]
+      let messages = original
+      const lines: string[] = []
+
+      if (config.compactByTopic) {
+        const dir = config.topicArchive ? await dataDir($, config.topicArchiveDir, 'topics') : null
+        const stamp = started
+        const out = await topicPrune(
+          messages,
+          (jevState, questions) => jevAsk($, config, state, jevState, questions, config.extensionTimeoutMs * 3),
+          async (segment, text) => {
+            if (!config.topicArchive) return ''
+            if (!dir) return null
+            const file = `${dir}/${stamp}/${segment.id}.md`
+            try {
+              await $.fs.write(file, text)
+              return file
+            } catch {
+              return null // a segment that cannot be saved is not dropped
+            }
+          },
+          { dropThreshold: config.topicDropThreshold, keepRecentSegments: config.topicKeepRecentSegments, preserveRecentMessages: config.compactPreserveRecent, maxStateTokens: config.compactMaxStateTokens, maxRequestTokens: config.compactMaxRequestTokens, locale: config.locale, instruction: e.instructions },
+        )
+        const t = out.stats
+        messages = out.messages
+        // The archive does not grow without end: after a compaction that saved something, the oldest ones go.
+        if (t.dropped > 0 && dir) await pruneArchives(dir, config.topicArchiveKeep, { list: (path) => $.fs.list(path), remove: (path) => $.fs.remove(path) })
+        lines.push(
+          ko
+            ? `주제 압축: 구간 ${t.segments}개 중 유지 ${t.kept + t.pinned} · 제외 ${t.dropped}${t.archiveFailed ? ` · 원문 저장 실패로 유지 ${t.archiveFailed}` : ''}${t.unanswered ? ` · 미응답 ${t.unanswered}` : ''}${t.dropped > 0 && dir ? ` · 원문 ${dir}/${stamp}/` : ''}`
+            : `topic: of ${t.segments} segments kept ${t.kept + t.pinned} · dropped ${t.dropped}${t.archiveFailed ? ` · kept ${t.archiveFailed} whose original could not be saved` : ''}${t.unanswered ? ` · unanswered ${t.unanswered}` : ''}${t.dropped > 0 && dir ? ` · originals in ${dir}/${stamp}/` : ''}`,
+        )
+      }
+      if (config.compactWithJev) {
+        const out = await compactMessages(messages, (jevState, questions) => jevAsk($, config, state, jevState, questions, config.extensionTimeoutMs * 3), {
+          keepThreshold: config.compactKeepThreshold,
+          preserveRecentMessages: config.compactPreserveRecent,
+          maxStateTokens: config.compactMaxStateTokens,
+          maxRequestTokens: config.compactMaxRequestTokens,
+          truncateHeadChars: config.compactTruncateHead,
+          locale: config.locale,
+        })
+        const s2 = out.stats
+        messages = out.messages
+        lines.push(
+          ko
+            ? `도구 호출 ${s2.calls}개 중 유지 ${s2.kept} · 앞부분만 ${s2.truncated} · 제거 ${s2.dropped}${s2.unanswered ? ` · 미응답 ${s2.unanswered}(그대로 둠)` : ''}`
+            : `tools: of ${s2.calls} calls kept ${s2.kept} · head only ${s2.truncated} · dropped ${s2.dropped}${s2.unanswered ? ` · unanswered ${s2.unanswered} (left as is)` : ''}`,
+        )
+      }
+
+      const before = sizeOf(original)
+      const after = sizeOf(messages)
+      const reduction = before > 0 ? (before - after) / before : 0
+      const pct = Math.round(reduction * 100)
+      const ms = (await $.clock.now()) - started
+      // Too small a saving to stand in for the engine's compaction. What the passes removed is still
+      // removed: the engine summarises the conversation without the off-topic segments.
+      const changed = messages.length !== original.length || messages.some((m, i) => m !== original[i])
+      if (reduction < config.compactMinReduction) {
+        if (!changed) return hand(ko ? `문맥 압축: ${lines.join(' · ')} · 줄어든 양이 ${pct}% 로 기준(${Math.round(config.compactMinReduction * 100)}%) 미만` : `compaction: ${lines.join(' · ')} · only ${pct}% smaller (bar ${Math.round(config.compactMinReduction * 100)}%)`)
+        tell(`${ko ? '문맥 압축(Jev)' : 'compaction (Jev)'}: ${lines.join(' · ')} · −${pct}% ${ko ? '— 기준 미만이라 남은 부분은 엔진이 요약합니다' : '— under the bar, the engine summarises what is left'}`)
+        return next({ ...e, messages: messages as unknown as typeof e.messages })
+      }
+      tell(`${ko ? '문맥 압축(Jev)' : 'compaction (Jev)'}: ${lines.join(' · ')} · ${ko ? '약' : '~'} ${before.toLocaleString()} → ${after.toLocaleString()} ${ko ? '토큰' : 'tokens'} (−${pct}%) · ${(ms / 1000).toFixed(1)}s`)
+      return { messages: detachKept(messages, e.trigger !== 'auto') as unknown as typeof e.messages }
+    } catch (error) {
+      return hand(ko ? `문맥 압축 실패(${String(error instanceof Error ? error.message : error)})` : `compaction failed (${String(error instanceof Error ? error.message : error)})`)
     }
   })
 
@@ -956,8 +1073,10 @@ export const register: Register = (on, options) => {
 
     // In shadow mode the decision is recorded and logged but never applied:
     // the turn runs as the engine built it.
-    state.lastAnswers = active ? answers : null
-    pending.put(active ? decision : null)
+    // D-023: a request on another subject goes to a session of its own, and never enters this one.
+    const moved = active && decision ? await openNewSession($, config, state, e.text, decision) : null
+    state.lastAnswers = active && !moved ? answers : null
+    if (!moved) pending.put(active ? decision : null)
     const technical = `${describeDecision(decision, ms)}${active ? '' : ' · shadow'}${offer !== null ? ' · offer' : ''}`
     const plain = plainDecision(decision, ms, { locale: config.locale, shadow: !active, provider: config.provider })
     const numbers = decision ? summaryLine(decision) : describeDecision(null, null)
@@ -978,6 +1097,16 @@ export const register: Register = (on, options) => {
 
     // A delegation hint stays in the conversation; the next request that is to
     // be handled here says so, or the model keeps delegating (D-017).
+    if (moved) {
+      if (config.recordStats) {
+        await appendLedger($, config, state, ledgerRow({
+          now: startedAt, mode: config.mode, provider: config.provider, specHash: config.specHash,
+          policyVersion: config.policy.version, prompt: e.text, recent: recent.length, classifyMs: ms, decision, hinted: false, offer: offer !== null,
+          answers, samples: answers ? state.lastSamples : undefined,
+        }))
+      }
+      return { drop: moved }
+    }
     const afterDelegate = active && config.injectHints && decision?.placement === 'inline' ? await readPrevHintAway($, state) : false
     const hint = active && decision && config.injectHints ? hintText(decision, config.locale, config.policy, config.hintInline, afterDelegate) : null
     if (active && config.injectHints) await notePrevHintAway($, state, decision ? decision.placement !== 'inline' : state.prevHintAway === true)
