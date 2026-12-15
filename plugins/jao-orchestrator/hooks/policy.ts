@@ -630,6 +630,11 @@ export function breaker(limit: number): {
   }
 }
 
+/** True when a prompt arrives while a turn is running: it joins that turn and never starts one of its own. */
+export function joinsRunningTurn(e: { turnId?: string | null }): boolean {
+  return Boolean(e.turnId)
+}
+
 /**
  * Holds a prompt's decision until the turn that reads that prompt starts.
  * When more than one prompt is waiting, `take` reports none: routing a turn
