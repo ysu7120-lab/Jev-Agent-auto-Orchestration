@@ -75,6 +75,7 @@ import {
   bareCommand,
   continuedMainModel,
   isRequestOrigin,
+  joinsRunningTurn,
   breaker,
   decide,
   describeDecision,
@@ -922,12 +923,17 @@ export const register: Register = (on, options) => {
     // Delivered into a running turn it changes nothing; starting a turn of its
     // own, that turn continues the previous turn's model.
     if (!isRequestOrigin(e.origin?.kind) || e.isMeta) {
-      if (e.turnId) return next(e)
+      if (joinsRunningTurn(e)) return next(e)
       state.lastAnswers = null
       state.continuation = true
       pending.put(null)
       return next(e)
     }
+    // A request typed while a turn is running joins that turn: it cannot start
+    // one, so no turn.step would ever take() what we put for it. The stale entry
+    // would make the next turn's take() report none (two waiting) and drop that
+    // turn's decision. Leave it unclassified, like a delivery.
+    if (joinsRunningTurn(e)) return next(e)
     // A slash command runs its own skill; an empty text has nothing to
     // classify. Neither is routed, and the null put keeps an earlier prompt's
     // decision from reaching them.
