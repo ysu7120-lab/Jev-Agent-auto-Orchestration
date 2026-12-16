@@ -446,8 +446,24 @@ export function bareCommand(text: string): boolean {
  * a system reminder, a task notification, a command's output. Those are not
  * requests, and comparing a question with them makes it look off-topic.
  */
+/**
+ * The app puts its own `<system-reminder>…</system-reminder>` blocks (linked
+ * sessions, a task's note) in front of what the person typed, in the same
+ * prompt, so the text a hook receives starts with them. They are not the
+ * request: this returns what follows the leading blocks.
+ */
+export function stripReminders(text: string): string {
+  let t = text.trimStart()
+  for (;;) {
+    const m = /^<system-reminder>[\s\S]*?<\/system-reminder>\s*/.exec(t)
+    if (!m) return t
+    t = t.slice(m[0].length)
+  }
+}
+
 export function isTypedRequest(text: string): boolean {
-  const t = text.trimStart()
+  const t = stripReminders(text).trimStart()
+  if (t === '') return false
   if (/^<[a-z][a-z0-9-]*[\s>]/i.test(t)) return false
   if (t.startsWith('Base directory for this skill:')) return false
   if (t.startsWith('[Request interrupted')) return false
@@ -468,7 +484,7 @@ export function recentFrom(
   const texts: string[] = []
   for (const row of rows) {
     if (row.role !== 'user') continue
-    const text = row.text.trim()
+    const text = stripReminders(row.text).trim()
     if (!text) continue
     if (row.toolResults && row.toolResults.length > 0 && !text) continue
     if (!isTypedRequest(text)) continue

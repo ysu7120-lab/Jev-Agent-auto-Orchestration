@@ -97,6 +97,7 @@ import {
   pendingDecisions,
   isTypedRequest,
   recentFrom,
+  stripReminders,
   summaryLine,
 } from './policy'
 import type { Answers, Decision, Effort, IntentSet, LedgerRow, Locale, Mode, Policy } from './types'
@@ -115,7 +116,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.10.1'
+const PLUGIN_VERSION = '0.10.2'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -677,7 +678,7 @@ async function ledgerSummary($: EngineInterface, config: Config, state: State): 
 function personTyped(e: { text: string; origin?: { kind?: string } }): boolean {
   const kind = e.origin?.kind
   if (kind !== undefined && kind !== 'composer' && kind !== 'bridge' && kind !== 'sdk') return false
-  return isTypedRequest(e.text)
+  return isTypedRequest(e.text) // looks past the app's leading reminder blocks
 }
 
 async function openNewSession($: EngineInterface, config: Config, state: State, request: string, decision: Decision): Promise<string | null> {
@@ -1068,7 +1069,9 @@ export const register: Register = (on, options) => {
     // A slash command runs its own skill; an empty text has nothing to
     // classify. Neither is routed, and the null put keeps an earlier prompt's
     // decision from reaching them.
-    if (e.command || !e.text.trim() || bareCommand(e.text)) {
+    // What the person typed: the app's own reminder blocks in front of it are not part of the request.
+    const request = stripReminders(e.text)
+    if (e.command || !request.trim() || bareCommand(request)) {
       state.lastAnswers = null
       pending.put(null)
       return next(e)
@@ -1078,17 +1081,17 @@ export const register: Register = (on, options) => {
     const recent = await readRecent($, config)
     // D-011: a short approval ("네, 시작") is about what the assistant proposed; send that proposal along.
     const offer =
-      config.policy.approval?.sendOffer && isApproval(e.text, config.intents.approval_cues ?? [], config.policy.approval.maxChars)
+      config.policy.approval?.sendOffer && isApproval(request, config.intents.approval_cues ?? [], config.policy.approval.maxChars)
         ? await readOffer($, state)
         : null
-    const answers = await classify($, config, state, e.text, recent, offer)
+    const answers = await classify($, config, state, request, recent, offer)
     const decision = answers ? decide(answers, config.policy, { mainModel: state.mainModel }) : null
     const ms = (await $.clock.now()) - startedAt
 
     // In shadow mode the decision is recorded and logged but never applied:
     // the turn runs as the engine built it.
     // D-023: a request on another subject goes to a session of its own, and never enters this one.
-    const moved = active && decision && personTyped(e) ? await openNewSession($, config, state, e.text, decision) : null
+    const moved = active && decision && personTyped(e) ? await openNewSession($, config, state, request, decision) : null
     state.lastAnswers = active && !moved ? answers : null
     if (!moved) pending.put(active ? decision : null)
     const technical = `${describeDecision(decision, ms)}${active ? '' : ' · shadow'}${offer !== null ? ' · offer' : ''}`
@@ -1117,7 +1120,7 @@ export const register: Register = (on, options) => {
       if (config.recordStats) {
         await appendLedger($, config, state, ledgerRow({
           now: startedAt, mode: config.mode, provider: config.provider, specHash: config.specHash,
-          policyVersion: config.policy.version, prompt: e.text, recent: recent.length, classifyMs: ms, decision, hinted: false, offer: offer !== null,
+          policyVersion: config.policy.version, prompt: request, recent: recent.length, classifyMs: ms, decision, hinted: false, offer: offer !== null,
           answers, samples: answers ? state.lastSamples : undefined,
         }))
       }
@@ -1129,7 +1132,7 @@ export const register: Register = (on, options) => {
     if (config.recordStats) {
       await appendLedger($, config, state, ledgerRow({
         now: startedAt, mode: config.mode, provider: config.provider, specHash: config.specHash,
-        policyVersion: config.policy.version, prompt: e.text, recent: recent.length, classifyMs: ms, decision, hinted: hint !== null, offer: offer !== null,
+        policyVersion: config.policy.version, prompt: request, recent: recent.length, classifyMs: ms, decision, hinted: hint !== null, offer: offer !== null,
         answers, samples: answers ? state.lastSamples : undefined,
       }))
     }
