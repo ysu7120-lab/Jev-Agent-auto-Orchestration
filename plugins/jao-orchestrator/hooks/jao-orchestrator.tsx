@@ -88,6 +88,9 @@ import {
   fnv1a,
   hintText,
   isApproval,
+  isChildSession,
+  isLauncherBrief,
+  isOwnBrief,
   lastAssistantTail,
   ledgerRow,
   mainEffortFor,
@@ -110,13 +113,14 @@ import {
   plainDecision,
   plainStatus,
   readyText,
+  standDownText,
 } from './ui-text'
 import type { AgentNote } from './ui-text'
 
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.10.2'
+const PLUGIN_VERSION = '0.11.0'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -133,6 +137,8 @@ const BAND_HIDDEN_KEY = 'jao.bandHidden'
 const PREV_MAIN_MODEL = { plugin: 'jao-orchestrator', key: 'prevMainModel' } as const
 /** Whether the previous request's hint sent the work elsewhere, kept with the conversation like the model above. */
 const PREV_HINT_AWAY = { plugin: 'jao-orchestrator', key: 'prevHintAway' } as const
+/** D-024: another session opened this one through the app's session tool; kept with the conversation (a resumed session reads it back). */
+const LAUNCHED = { plugin: 'jao-orchestrator', key: 'launched' } as const
 
 interface Config {
   /** Resolved backend (`typesafe` only when `typesafeApiKey` is set). */
@@ -195,6 +201,10 @@ interface Config {
   autoNewSessionBelow: number
   /** D-023: at most this many sessions opened per conversation. */
   autoNewSessionMax: number
+  /** D-024: route a session that another Claude Code session started from its shell or a hook. Off: such a session is left exactly as launched. */
+  routeChildSessions: boolean
+  /** D-024: in a session another session opened through the app's session tool, never change the main loop's model or effort. */
+  keepLaunchedModel: boolean
 }
 
 /** How the transcript lines read: a sentence, the numbers line, or the sentence with the numbers under it. */
@@ -210,6 +220,10 @@ interface Remembered {
 interface State {
   /** D-023: sessions this conversation has opened so far. */
   sessionsOpened: number
+  /** D-024: this process was started from inside another Claude Code session; null until read from the environment. */
+  child: boolean | null
+  /** D-024: this session's first prompt was another session's brief (not JAO's own); null until read from the conversation. */
+  launched: boolean | null
   /** Read from $.store once per process; /jao on|off writes both. */
   enabled: boolean | null
   /** Samples that reached the last classification (for the ledger). */
@@ -345,11 +359,55 @@ function readConfig(options: Record<string, unknown>): Config {
     autoNewSession: flag('autoNewSession', false),
     autoNewSessionBelow: Math.min(1, Math.max(0, number('autoNewSessionBelow', 0.15))),
     autoNewSessionMax: Math.max(1, Math.floor(number('autoNewSessionMax', 3))),
+    routeChildSessions: flag('routeChildSessions', false),
+    keepLaunchedModel: flag('keepLaunchedModel', true),
+  }
+}
+
+/**
+ * D-024. Whether this process is a session another Claude Code session started
+ * (a `claude` run from its shell or a command hook). Read once; an environment
+ * that cannot be read is an ordinary session.
+ */
+async function isChild($: EngineInterface, state: State): Promise<boolean> {
+  if (state.child === null) {
+    try {
+      state.child = isChildSession(await $.env.get('CLAUDE_CODE_CHILD_SESSION'))
+    } catch {
+      state.child = false
+    }
+  }
+  return state.child
+}
+
+/** D-024: a child session is its launcher's. Unless `routeChildSessions` is on, the router does nothing in it. */
+async function standsDown($: EngineInterface, config: Config, state: State): Promise<boolean> {
+  return !config.routeChildSessions && (await isChild($, state))
+}
+
+/** D-024: whether this conversation began with another session's brief; memory first, else the value kept with it. */
+async function readLaunched($: EngineInterface, state: State): Promise<boolean> {
+  if (state.launched !== null) return state.launched
+  try {
+    const { value } = await $.state.get(LAUNCHED)
+    state.launched = value === true
+  } catch {
+    state.launched = false
+  }
+  return state.launched
+}
+async function noteLaunched($: EngineInterface, state: State): Promise<void> {
+  state.launched = true
+  try {
+    await $.state.set(LAUNCHED, true, { lasts: 'transcript' })
+  } catch {
+    // a state write that fails never touches routing
   }
 }
 
 async function isEnabled($: EngineInterface, config: Config, state: State): Promise<boolean> {
   if (config.mode === 'off') return false
+  if (await standsDown($, config, state)) return false
   if (state.enabled === null) {
     const stored = await $.store.get('jao.enabled')
     state.enabled = stored === undefined ? true : stored !== false
@@ -364,10 +422,14 @@ function say($: EngineInterface, config: Config, plain: string, technical: strin
 }
 
 /** Said once, the first time a hook runs: a router that loaded and one that never loaded are otherwise told apart only by silence. */
-function announce($: EngineInterface, config: Config, state: State): void {
+async function announce($: EngineInterface, config: Config, state: State): Promise<void> {
   if (state.announced) return
   state.announced = true
   if (!config.logDecisions) return
+  if (config.mode !== 'off' && (await standsDown($, config, state))) {
+    say($, config, standDownText(PLUGIN_VERSION, config.locale), `JAO ${PLUGIN_VERSION} · child session (started from another Claude Code session): standing down, nothing is classified or changed (routeChildSessions)`)
+    return
+  }
   const backend =
     config.provider === 'typesafe'
       ? `typesafe (${config.url}, ${config.jevModel})`
@@ -715,6 +777,7 @@ function statusText(config: Config, state: State, enabled: boolean): string {
     `backend: ${config.provider === 'typesafe' ? `typesafe ${config.url} (${config.jevModel}${config.classifySamples > 1 ? ` × ${config.classifySamples} samples` : ''})` : 'built-in classifier (advisory only)'}${state.breaker.open ? ' · BREAKER OPEN (passthrough; /jao on resets)' : ''}`,
     `tiers: fast=${p.tiers.fast} balanced=${p.tiers.balanced} deep=${p.tiers.deep} apex=${p.tiers.apex}${p.apexEnabled ? '' : ' (off)'}`,
     `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} contextWindow=${config.contextWindow}`,
+    `session: ${state.child && !config.routeChildSessions ? 'child of another session · standing down (routeChildSessions)' : state.child ? 'child of another session · routed (routeChildSessions)' : state.launched ? `opened by another session${config.keepLaunchedModel ? ' · main model and effort kept as launched (keepLaunchedModel)' : ''}` : 'the person\'s own'}`,
     `ledger: ${config.recordStats ? (state.ledgerFile || '(resolved on first write)') : 'off (recordStats)'}`,
     `extensions: render=${config.renderEnabled ? 'on' : 'off'} backend=${config.backendEnabled ? 'on' : 'off'} compaction=${config.compactWithJev ? 'tools' : 'off'}${config.compactByTopic ? '+topic' : ''}`,
     last ? `last: ${last.plain}` : 'last: none yet',
@@ -846,6 +909,8 @@ export const register: Register = (on, options) => {
   const pending = pendingDecisions()
   const state: State = {
     sessionsOpened: 0,
+    child: null,
+    launched: null,
     enabled: null,
     lastSamples: 1,
     announced: false,
@@ -905,7 +970,7 @@ export const register: Register = (on, options) => {
         if (config.logDecisions) $.ui.log(`${TAG} backend tool is not available in this session: ${String(error)}`)
       }
     }
-    announce($, config, state)
+    await announce($, config, state)
     return next(e)
   })
 
@@ -1046,7 +1111,7 @@ export const register: Register = (on, options) => {
 
   // --- classify the prompt, decide, hint ----------------------------------
   on('prompt.submit', async ($, e, next) => {
-    announce($, config, state)
+    await announce($, config, state)
     if (!(await isEnabled($, config, state))) return next(e)
     // A delivery is not a request (D-017): a background task's notification,
     // an observer's report, or any prompt the person did not type (`isMeta`:
@@ -1076,6 +1141,24 @@ export const register: Register = (on, options) => {
       pending.put(null)
       return next(e)
     }
+    // D-024: a session another session opened starts with that session's brief,
+    // which nobody typed here. The launcher chose this session's model and what
+    // it is for: the brief is not classified, and the turn runs as launched.
+    // JAO's own autoNewSession brief is the person's request moved here, and is
+    // routed like one.
+    if (isLauncherBrief(request) && !isOwnBrief(request)) {
+      await noteLaunched($, state)
+      state.lastAnswers = null
+      pending.put(null)
+      if (config.logDecisions) {
+        const ko = config.locale === 'ko'
+        const plain = config.keepLaunchedModel
+          ? ko ? 'JAO · 다른 세션이 연 세션 — 첫 지시는 분류하지 않고, 이 세션의 모델·추론은 바꾸지 않습니다' : 'JAO · opened by another session — its brief is not classified, and this session\'s model and effort are left as launched'
+          : ko ? 'JAO · 다른 세션이 연 세션 — 첫 지시는 분류하지 않습니다' : 'JAO · opened by another session — its brief is not classified'
+        say($, config, plain, `launcher brief: not classified; main model and effort kept as launched${config.keepLaunchedModel ? '' : ' for this turn only (keepLaunchedModel off)'}`)
+      }
+      return next(e)
+    }
 
     const startedAt = await $.clock.now()
     const recent = await readRecent($, config)
@@ -1091,7 +1174,7 @@ export const register: Register = (on, options) => {
     // In shadow mode the decision is recorded and logged but never applied:
     // the turn runs as the engine built it.
     // D-023: a request on another subject goes to a session of its own, and never enters this one.
-    const moved = active && decision && personTyped(e) ? await openNewSession($, config, state, request, decision) : null
+    const moved = active && decision && personTyped(e) && !isLauncherBrief(request) ? await openNewSession($, config, state, request, decision) : null
     state.lastAnswers = active && !moved ? answers : null
     if (!moved) pending.put(active ? decision : null)
     const technical = `${describeDecision(decision, ms)}${active ? '' : ' · shadow'}${offer !== null ? ' · offer' : ''}`
@@ -1164,6 +1247,12 @@ export const register: Register = (on, options) => {
       state.agentNotes.delete(oldest)
     }
     const sticky = config.policy.main.routeModel && config.policy.main.stickyModel === true
+    // D-024: in a session another session opened, the launcher's model and effort stand for every turn.
+    if (config.keepLaunchedModel && (await readLaunched($, state))) {
+      state.lastAnswers = null
+      await notePrevMainModel($, state, e.model ?? null, sticky)
+      return yield* next(e)
+    }
     if (!decision) {
       // §5 10b (D-015): an undecided turn right after a switch-down keeps the lower model
       // instead of returning to the main's and rewriting its whole cache.
@@ -1248,6 +1337,27 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // --- D-024: a child session that the router stands down in has none of its footprint ---
+  // The roster agents are not offered there (an agent already running still
+  // resumes) and the protocol skill reads as one line, so the launcher's own
+  // instructions are the only ones in that session.
+  on('agent.offer', async ($, e, next) => {
+    if (!e.agent.startsWith(ROSTER_PREFIX) || e.agentId) return next(e)
+    if (config.mode === 'off' || !(await standsDown($, config, state))) return next(e)
+    return { isOffered: false }
+  })
+
+  on('skill.prompt', async ($, e, next) => {
+    if (!/(^|:)jao-protocol$/.test(e.skill)) return next(e)
+    if (config.mode === 'off' || !(await standsDown($, config, state))) return next(e)
+    return {
+      text:
+        config.locale === 'ko'
+          ? 'JAO 는 이 세션에서 물러나 있습니다(다른 세션이 띄운 세션, D-024). 이 세션을 띄운 쪽의 지시와 프로젝트 지침만 따르고, JAO 의 위임·핸드백 규칙은 적용하지 마세요.'
+          : 'JAO is standing down in this session (another session started it, D-024). Follow only the launcher\'s instructions and the project\'s; do not apply JAO\'s delegation or handback rules.',
+    }
+  })
+
   // --- the band above the prompt: the last decision in words ---------------
   // Fail-open like everything here: a tree that cannot be built is the
   // engine's own band (none), never a broken prompt.
@@ -1260,7 +1370,7 @@ export const register: Register = (on, options) => {
         if (!(await isEnabled($, config, state))) {
           tree = (
             <Box>
-              <Text dimColor>{offText(config.locale)}</Text>
+              <Text dimColor>{(await standsDown($, config, state)) ? standDownText(PLUGIN_VERSION, config.locale) : offText(config.locale)}</Text>
             </Box>
           )
         } else {

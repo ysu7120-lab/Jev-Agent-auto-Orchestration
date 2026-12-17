@@ -461,6 +461,37 @@ export function stripReminders(text: string): string {
   }
 }
 
+/**
+ * D-024. The first prompt of a session that another session started through
+ * the app's session tool: the app writes it, nobody types it. It opens with
+ * `Background (from the session that started this one):` or, with no
+ * background, `Task (from the session that started this one):` (read off the
+ * app's own transcripts). Such a session is its launcher's: see `isOwnBrief`.
+ */
+export function isLauncherBrief(text: string): boolean {
+  return /^(Background|Task) \(from the session that started this one\):/.test(stripReminders(text))
+}
+
+/**
+ * Whether a launcher's brief is the one this plugin's own `autoNewSession`
+ * wrote (hooks/session.ts names the option in its background). That session
+ * was opened for the person by JAO, so JAO routes it as usual.
+ */
+export function isOwnBrief(text: string): boolean {
+  return isLauncherBrief(text) && /JAO[^\n]{0,24}autoNewSession/.test(stripReminders(text).slice(0, 600))
+}
+
+/**
+ * D-024. Whether this process was started from inside another Claude Code
+ * session (its shell, a command hook): the engine sets
+ * `CLAUDE_CODE_CHILD_SESSION` for what a session starts, and a `claude` run
+ * from there inherits it. A terminal the person opened has none.
+ */
+export function isChildSession(value: string | undefined | null): boolean {
+  const v = (value ?? '').trim().toLowerCase()
+  return v !== '' && v !== '0' && v !== 'false'
+}
+
 export function isTypedRequest(text: string): boolean {
   const t = stripReminders(text).trimStart()
   if (t === '') return false

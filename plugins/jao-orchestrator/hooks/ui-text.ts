@@ -184,6 +184,16 @@ export function readyText(summary: ReadySummary, locale: Locale): string {
   return `JAO ${summary.version} · ${ko ? '준비' : 'ready'} · ${backend} · ${ko ? '한국어' : 'English'} · ${mode}`
 }
 
+/**
+ * D-024: said once, and shown in the band, in a session another Claude Code
+ * session started: the router does nothing there.
+ */
+export function standDownText(version: string, locale: Locale): string {
+  return locale === 'ko'
+    ? `JAO ${version} · 다른 세션이 띄운 세션이라 물러남 (모델·추론·위임을 바꾸지 않음)`
+    : `JAO ${version} · standing down: another session started this one (model, effort and delegation are left alone)`
+}
+
 /** The router is paused for the session (`/jao off`). */
 export function offText(locale: Locale): string {
   return locale === 'ko' ? 'JAO · 꺼짐 (/jao on)' : 'JAO · off (/jao on)'

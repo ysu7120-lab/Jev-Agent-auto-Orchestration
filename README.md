@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.10.2-059669" alt="version 0.10.2" />
+  <img src="https://img.shields.io/badge/version-0.11.0-059669" alt="version 0.11.0" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
   <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-64748b" alt="license PolyForm Noncommercial 1.0.0" />
@@ -271,6 +271,30 @@ JAO 가 모델 라우터가 아니라 오케스트레이션인 이유는 **요�
 
 ---
 
+## 다른 오케스트레이션 하네스와 함께 쓸 때
+
+JAO 는 사용자의 스킬·훅·하네스가 정한 것을 바꾸지 않습니다([D-016](docs/DECISIONS.md), [D-024](docs/DECISIONS.md)).
+
+| 상황 | JAO 가 하는 일 |
+|---|---|
+| 다른 세션이 `claude` CLI 로 띄운 세션 (세션의 셸·명령 훅에서 실행) | **물러납니다.** 분류·힌트·모델·추론 변경·새 세션 열기를 하지 않고, 로스터 에이전트도 내놓지 않습니다. 띄운 쪽이 정한 `--model` 이 그대로 쓰입니다 |
+| 다른 세션이 앱의 세션 도구로 연 세션 | 첫 지시(브리프)는 분류하지 않고, 그 세션의 메인 모델·추론을 바꾸지 않습니다. 사람이 그 세션에 입력한 요청에는 위임 힌트만 붙습니다 |
+| 사용자·프로젝트·다른 플러그인의 에이전트 | 모델·추론·출력 형식을 건드리지 않습니다 |
+| 힌트와 프로젝트 지침·다른 훅의 규칙이 다를 때 | 프로젝트 지침과 사용자 지시가 우선합니다(스킬의 규칙). 힌트는 권고입니다 |
+
+- **띄운 세션에서도 JAO 를 쓰려면** `routeChildSessions: true`. JAO 를 재는 측정 하네스가 여기에 해당합니다.
+- **사람의 터미널이나 cron 스크립트가 띄운 `claude -p`** 는 사람이 직접 돌린 것과 구분되지 않아 평소처럼 라우팅합니다. 그 세션에서 끄려면 실행할 때 설정을 줍니다.
+
+  ```
+  claude -p "…" --settings '{"pluginConfigs":{"jao-orchestrator@jao":{"options":{"mode":"off"}}}}'
+  claude -p "…" --settings '{"enabledPlugins":{"jao-orchestrator@jao":false}}'
+  ```
+
+- **`mode: "off"` 와 `enabledPlugins: false` 의 차이:** `mode: "off"` 는 분류와 라우팅만 멈춥니다. `jao-protocol` 스킬과 로스터 에이전트 정의는 세션에 남아 모델이 스스로 쓸 수 있습니다. 흔적 없이 빼려면 `enabledPlugins` 로 플러그인을 끕니다. (다른 세션이 CLI 로 띄운 세션에서는 기본으로 로스터와 스킬까지 물러나므로 따로 끌 필요가 없습니다.)
+- **세션을 직접 여는 하네스와 `autoNewSession`:** 둘 다 같은 요청으로 세션을 열 수 있으니 그런 대화에서는 `autoNewSession` 을 켜지 마세요(기본 끔). 띄워진 세션과 브리프에서는 켜져 있어도 열지 않습니다.
+
+---
+
 ## 다른 Jev 라우터와 뭐가 다른가
 
 Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 프로젝트([docs/ECOSYSTEM.md](docs/ECOSYSTEM.md)) 기준으로 JAO 의 차이는 이렇습니다.
@@ -351,6 +375,9 @@ Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 �
 **끄고 싶으면?**
 세션 안에서 `/jao off`, 설정에서는 `mode: "off"`. 결정만 보고 싶으면 `mode: "shadow"`.
 
+**내 하네스가 띄운 세션의 모델을 JAO 가 바꾸나요?**
+다른 세션이 띄운 세션에서는 바꾸지 않습니다. 자세한 구분은 [「다른 오케스트레이션 하네스와 함께 쓸 때」](#다른-오케스트레이션-하네스와-함께-쓸-때).
+
 ---
 
 ## 저장소 구성
@@ -364,14 +391,14 @@ spec/                         표준 (하네스 독립)
   intents.ko.json / .en.json  Jev 질문 세트: 분류의 정의 (한국어 기본, 어미 단서 포함 · 영어 세트 동일 구조)
   routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.4.0)
   vectors.json                준수 벡터 50개: 어떤 구현이든 통과해야 함
-plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.10.2)
+plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.11.0)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
   skills/jao-protocol/        메인 모델이 따르는 위임·핸드백 프로토콜 (SKILL.md)
 tools/sync_intents.py         spec JSON → generated.ts
 docs/COMPARISON.md            jev-model-router 와의 비교
-docs/DECISIONS.md             설계 결정 기록 D-001~D-023 (메인 모델 전환은 내려갈 때만·가드와 함께)
+docs/DECISIONS.md             설계 결정 기록 D-001~D-024 (메인 모델 전환은 내려갈 때만·가드와 함께)
 docs/MEASUREMENT.md           결과 측정 방향과 경과 (지표 · 기준선 · 3단계 방법 · 측정 v3 결과)
 docs/UI-REFERENCES.md         라우팅 결정을 보여 주는 UI 사례와 JAO 적용안
 docs/VISIBILITY.md            서브에이전트 가시성: 지금 보이는 곳 · 기록 위치 · 연결 세션 매핑 설계안(보류)

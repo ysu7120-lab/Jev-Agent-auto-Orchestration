@@ -114,6 +114,13 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 | `hintInline` | `false` | Also hint on inline turns |
 | `relayHandback` | `false` | D-011: relay a compliant handback (≤ 15 lines) verbatim under a one-line lead-in |
 
+### Sessions another session started (D-024)
+
+| Option | Default | Description |
+|---|---|---|
+| `routeChildSessions` | `false` | Route a `claude` run that was started from inside another Claude Code session (its shell or a command hook). Off: JAO stands down there — nothing is classified, hinted or changed, no session is opened, the roster agents are not offered and the protocol skill reads as one line — so the model the launcher gave stays. A harness that launches sessions to measure JAO sets this to `true` |
+| `keepLaunchedModel` | `true` | In a session another session opened through the app's session tool, the brief is not classified and the main model and effort are never changed. Requests typed there still get delegation hints. A session JAO's own `autoNewSession` opened is routed as usual |
+
 ### Optional extensions (all off by default)
 
 Three features beyond routing, each its own switch (D-018 – D-020). They use the same Jev key and endpoint as the router, and each needs a TypeSafe key: the built-in classifier cannot answer their questions.
@@ -180,6 +187,17 @@ JAO · 결정 적용: worker sonnet/high
 | `/jao band` | Hide or show the band |
 | `/jao off` / `/jao on` | Pause (persisted) or resume routing |
 | `/jao stats` | Summary of the decision log |
+
+## Next to another orchestration harness
+
+JAO does not change what your own skills, hooks or harness set (D-016, D-024).
+
+- **A session your harness launches with the `claude` CLI** from inside another session (its shell, a command hook): JAO stands down, so `--model` and the instructions the launcher gave are the only ones. Detected by `CLAUDE_CODE_CHILD_SESSION` in the process environment. `routeChildSessions: true` routes it anyway.
+- **A session opened through the app's session tool**: its first prompt is the launcher's brief. JAO does not classify the brief and never changes that session's main model or effort (`keepLaunchedModel`).
+- **A `claude -p` run from a plain terminal or cron script** looks the same as one you ran by hand, so it is routed. To switch JAO off for that run, pass settings: `--settings '{"pluginConfigs":{"jao-orchestrator@jao":{"options":{"mode":"off"}}}}'`, or remove the plugin from the run with `--settings '{"enabledPlugins":{"jao-orchestrator@jao":false}}'`.
+- **`mode: "off"` versus `enabledPlugins: false`**: `mode: "off"` stops classification and routing only; the `jao-protocol` skill and the roster agent definitions stay in the session, and the model may still use them. `enabledPlugins: false` leaves nothing. (In a CLI-launched child session the roster and the skill stand down too, by default.)
+- **When a hint and another instruction disagree**: the project's instructions and the user's own win (skill §1, §4.1); a hint is advice. Measured 2026-12-17 against a "do not delegate multi-file surveys" rule given through CLAUDE.md and through another plugin's `prompt.submit` hook: the rule was followed 6 of 6 times (sonnet main).
+- **`autoNewSession` with a harness that opens sessions itself**: both may open one for the same request, so leave it off in such conversations. In a launched session, and for a brief, it never opens one.
 
 ## Privacy
 

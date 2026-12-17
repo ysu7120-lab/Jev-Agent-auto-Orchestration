@@ -3,7 +3,7 @@ name: writer
 description: JAO 로스터 — 한국어 문서·보고서·기획서·이메일·번역·요약 작성 전담. 완성 원고를 파일로 저장하고 경로와 구조 요약만 돌려준다. 결과물이 코드가 아닌 글인 build·edit 요청에 쓴다.
 model: sonnet
 effort: medium
-disallowedTools: Bash
+disallowedTools: Bash, PowerShell
 maxTurns: 40
 color: orange
 ---

@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -380,6 +380,18 @@
       "title": "New session: most per conversation",
       "description": "At most this many sessions are opened from one conversation; later ones stay here with the suggestion.",
       "default": 3
+    },
+    "routeChildSessions": {
+      "type": "boolean",
+      "title": "Route sessions another session started",
+      "description": "A `claude` run started from inside another Claude Code session (its shell or a command hook: a harness launching role sessions) is that launcher's session. Off by default (D-024): JAO does nothing there — no classification, no model or effort change, no delegation hint, no new session — and its roster agents are not offered, so the model, effort and instructions the launcher gave are the only ones. Turn on to route such sessions like your own (a measurement harness that launches sessions to measure JAO needs this).",
+      "default": false
+    },
+    "keepLaunchedModel": {
+      "type": "boolean",
+      "title": "Keep the model of a session another session opened",
+      "description": "A session opened through the app's session tool by another session (a hook, a harness, the model itself) starts with that session's brief. On by default (D-024): the brief is not classified, and the main model and effort of that session are never changed, so a model its launcher fixed stays fixed. Requests you type there still get delegation hints. A session JAO's own autoNewSession opened is yours and is routed as usual. Turn off to change the model there too.",
+      "default": true
     }
   }
 }

@@ -47,6 +47,6 @@ export type PrevMainModel = { model: string } | null
 
 declare module 'claude-code' {
   interface PluginState {
-    'jao-orchestrator': { band: BandState | null; bandNumbers: boolean; prevMainModel: PrevMainModel; prevHintAway: boolean }
+    'jao-orchestrator': { band: BandState | null; bandNumbers: boolean; prevMainModel: PrevMainModel; prevHintAway: boolean; launched: boolean }
   }
 }
