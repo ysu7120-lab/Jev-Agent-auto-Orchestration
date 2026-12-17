@@ -83,7 +83,7 @@
 
 ### 쓰는 법
 
-- 세션 안 명령: `/jao status` · `/jao last` · `/jao stats` · `/jao band` · `/jao off`
+- 세션 안 명령: `/jao status` · `/jao last` · `/jao stats` · `/jao band` · `/jao off` · `/jao on`(다시 켜기)
 - 라우팅 결정은 프롬프트 위 밴드와 Agent 행에 사람 말로 표시됩니다.
 
 ### 시작하기
@@ -103,12 +103,10 @@
 
 **JAO 의 해법**
 
-- 요청을 **보내기 전에 200 ms 안에 분류** 합니다.
+- 요청을 **보내기 전에 분류** 합니다.
 - 가벼운 턴은 가벼운 모델·낮은 추론으로 내립니다.
 - 많이 읽는 일과 주제가 다른 일은 **서브에이전트나 새 세션으로 분리** 해 요약만 받습니다.
 - 어려운 질문은 사용자가 고른 모델이 그대로 답합니다.
-
-분류 1회 비용은 약 $0.00008 입니다.
 
 ---
 
@@ -170,6 +168,7 @@ JAO 가 모델 라우터가 아니라 오케스트레이션인 이유는 **요�
 - **데스크톱 앱:** 요청 내용으로 제목과 브리프를 채운 새 세션 제안을 띄웁니다.
 - **CLI:** "주제가 바뀌어 새 세션에서 진행하길 권합니다. 여기서 계속할까요?" 한 줄로 묻습니다.
 - **여기서 계속하겠다고 하면:** 해당 역할의 서브에이전트가 맡습니다.
+- **제안 대신 바로 열기(기본 끔):** `autoNewSession: true` 로 켜면 주제가 바뀐 실질 작업을 제안 없이 새 세션으로 열고, 그 요청은 이 대화에 넣지 않습니다. 데스크톱 앱의 세션 도구가 있을 때만 동작하고, 없으면 평소처럼 제안합니다([D-023](docs/DECISIONS.md)).
 
 **장점**
 
@@ -186,7 +185,7 @@ JAO 가 모델 라우터가 아니라 오케스트레이션인 이유는 **요�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg" />
-    <img src="docs/assets/how-it-works-light.svg" alt="JAO 동작 흐름: 프롬프트를 Jev 가 분류(약 190 ms)하면 라우팅 정책이 결정하고, 훅이 적용해 이 대화·서브에이전트·새 세션 중 한 곳에서 처리한다. 분류가 늦거나 불확실하면 평소처럼 처리한다." width="798" />
+    <img src="docs/assets/how-it-works-light.svg" alt="JAO 동작 흐름: 프롬프트를 Jev 가 분류하면 라우팅 정책이 결정하고, 훅이 적용해 이 대화·서브에이전트·새 세션 중 한 곳에서 처리한다. 분류가 늦거나 불확실하면 평소처럼 처리한다." width="798" />
   </picture>
 </p>
 
@@ -344,7 +343,7 @@ Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 �
 측정한 범위에서는 차이가 없었습니다(사람 판정 24쌍 중 동률 23, 패 1). 어려운 질문은 모델을 내리지 않습니다.
 
 **내 프롬프트가 어디로 가나요?**
-키를 설정하면 요청 문장과 직전 요청 몇 개(각 160자로 자름)가 Jev 백엔드(TypeSafe)로 전송됩니다. `contextWindow` 를 0 으로 하면 요청 문장만, `provider: builtin` 이면 아무것도 보내지 않습니다. 힌트와 결정 기록에는 사용자 문장이 들어가지 않습니다. 선택 기능을 켜면 더 보내는 것이 있으니 [플러그인 README 의 Privacy](plugins/jao-orchestrator/README.md#privacy) 를 보세요.
+키를 설정하면 요청 문장과 직전 요청 몇 개(각 160자로 자름)가 Jev 백엔드(TypeSafe)로 전송됩니다. `contextWindow` 를 0 으로 하면 요청 문장만, `provider: builtin` 이면 아무것도 보내지 않습니다. "진행해" 같은 짧은 승인에는 직전 어시스턴트 메시지의 마지막 300자도 함께 보냅니다(`approvalContext: false` 로 끔). 힌트와 결정 기록에는 사용자 문장이 들어가지 않습니다. 선택 기능을 켜면 더 보내는 것이 있으니 [플러그인 README 의 Privacy](plugins/jao-orchestrator/README.md#privacy) 를 보세요.
 
 **키 없이도 되나요?**
 동작은 하지만 내장 분류기가 권고와 상향만 합니다. 모델을 내리거나 새 세션을 제안하지 않습니다.
@@ -367,17 +366,18 @@ spec/                         표준 (하네스 독립)
   vectors.json                준수 벡터 50개: 어떤 구현이든 통과해야 함
 plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.10.2)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
-  hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물)
+  hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
-  skills/jao-protocol/SKILL.md         메인 모델이 따르는 위임·핸드백 프로토콜
+  skills/jao-protocol/        메인 모델이 따르는 위임·핸드백 프로토콜 (SKILL.md)
 tools/sync_intents.py         spec JSON → generated.ts
 docs/COMPARISON.md            jev-model-router 와의 비교
-docs/DECISIONS.md             설계 결정 기록 D-001~D-022 (메인 모델 전환은 내려갈 때만·가드와 함께)
+docs/DECISIONS.md             설계 결정 기록 D-001~D-023 (메인 모델 전환은 내려갈 때만·가드와 함께)
 docs/MEASUREMENT.md           결과 측정 방향과 경과 (지표 · 기준선 · 3단계 방법 · 측정 v3 결과)
 docs/UI-REFERENCES.md         라우팅 결정을 보여 주는 UI 사례와 JAO 적용안
 docs/VISIBILITY.md            서브에이전트 가시성: 지금 보이는 곳 · 기록 위치 · 연결 세션 매핑 설계안(보류)
 docs/HARNESS-VS-PLUGIN.md     같은 JAO 를 플러그인 · 클래식 훅 · Agent SDK · 엔진 내장 중 어디에 구현하나
 docs/ECOSYSTEM.md             awesome-jev 기준 유사 프로젝트 23개 비교와 JAO 에 추가할 것(우선순위)
+docs/assets/                  README 도식(라이트·다크 SVG)
 ```
 
 </details>
