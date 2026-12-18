@@ -524,9 +524,12 @@ export function isOwnBrief(text: string): boolean {
  * `CLAUDE_CODE_CHILD_SESSION` for what a session starts, and a `claude` run
  * from there inherits it. A terminal the person opened has none.
  */
-export function isChildSession(value: string | undefined | null): boolean {
+export function isChildSession(value: string | undefined | null, jobDir?: string | null): boolean {
   const v = (value ?? '').trim().toLowerCase()
-  return v !== '' && v !== '0' && v !== 'false'
+  if (v !== '' && v !== '0' && v !== 'false') return true
+  // D-024 (0.12.1): a `claude --bg` session is started by the background service, which drops the launcher's
+  // variable; the service sets `CLAUDE_JOB_DIR` for every session it runs. Who typed `--bg` is not recoverable.
+  return (jobDir ?? '').trim() !== ''
 }
 
 export function isTypedRequest(text: string): boolean {

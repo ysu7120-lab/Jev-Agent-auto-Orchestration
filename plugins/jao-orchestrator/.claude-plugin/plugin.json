@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -390,7 +390,7 @@
     "routeChildSessions": {
       "type": "boolean",
       "title": "Route sessions another session started",
-      "description": "A `claude` run started from inside another Claude Code session (its shell or a command hook: a harness launching role sessions) is that launcher's session. Off by default (D-024): JAO does nothing there — no classification, no model or effort change, no delegation hint, no new session — and its roster agents are not offered, so the model, effort and instructions the launcher gave are the only ones. Turn on to route such sessions like your own (a measurement harness that launches sessions to measure JAO needs this).",
+      "description": "A `claude` run started from inside another Claude Code session (its shell or a command hook: a harness launching role sessions), or any `claude --bg` background session (0.12.1), is that launcher's session. Off by default (D-024): JAO does nothing there — no classification, no model or effort change, no delegation hint, no new session — and its roster agents are not offered, so the model, effort and instructions the launcher gave are the only ones. Turn on to route such sessions like your own (a measurement harness that launches sessions to measure JAO needs this).",
       "default": false
     },
     "keepLaunchedModel": {

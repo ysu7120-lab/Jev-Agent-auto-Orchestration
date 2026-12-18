@@ -125,7 +125,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.12.0'
+const PLUGIN_VERSION = '0.12.1'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -390,7 +390,7 @@ function readConfig(options: Record<string, unknown>): Config {
 async function isChild($: EngineInterface, state: State): Promise<boolean> {
   if (state.child === null) {
     try {
-      state.child = isChildSession(await $.env.get('CLAUDE_CODE_CHILD_SESSION'))
+      state.child = isChildSession(await $.env.get('CLAUDE_CODE_CHILD_SESSION'), await $.env.get('CLAUDE_JOB_DIR'))
     } catch {
       state.child = false
     }
