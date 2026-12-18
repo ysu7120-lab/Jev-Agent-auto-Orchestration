@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 305" width="860" height="305" role="img" lang="ko" aria-labelledby="t">
-<title id="t">JAO — 당신의 Claude 는 지금 점심 메뉴를 기억한 채 코드를 짜고 있습니다.</title>
+<title id="t">JAO — 올바른 모델에 알맞은 추론, 그리고 정확한 질문. JAO 로 시작해보세요.</title>
 <style>text{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR','Malgun Gothic',-apple-system,'Segoe UI',sans-serif}</style>
 <rect width="860" height="305" rx="12" fill="#f6f5f2"/>
 <text x="40" y="51" font-size="13" font-weight="600" fill="#76716a" letter-spacing="0.3">JAO  ·  Jev Agent Auto-Orchestration</text>
-<text x="40" y="96" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">당신의 Claude 는 지금 점심 메뉴를 기억한 채</text>
-<text x="40" y="136" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">코드를 짜고 있습니다.</text>
+<text x="40" y="96" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">올바른 모델에 알맞은 추론, 그리고 정확한 질문</text>
+<text x="40" y="136" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">JAO 로 시작해보세요.</text>
 <g font-size="15">
 <text x="40" y="184" fill="#44403c">로그인 500 에러 원인 찾아줘</text><text x="300" y="184" fill="#a8a29e">→</text><text x="330" y="184" fill="#047857">이 대화에서 계속</text>
 <text x="40" y="210" fill="#44403c">폴더 전체 API 키 정리해줘</text><text x="300" y="210" fill="#a8a29e">→</text><text x="330" y="210" fill="#047857">scout 가 읽고 15줄 요약만</text>

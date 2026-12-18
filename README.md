@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-    <img src="docs/assets/hero-light.svg" alt="당신의 Claude 는 지금 점심 메뉴를 기억한 채 코드를 짜고 있습니다. JAO 는 주제가 섞인 요청을 이 대화, 서브에이전트, 새 세션, 가벼운 모델로 나눠 처리합니다." width="860" />
+    <img src="docs/assets/hero-light.svg" alt="올바른 모델에 알맞은 추론, 그리고 정확한 질문. JAO 로 시작해보세요. JAO 는 주제가 섞인 요청을 이 대화, 서브에이전트, 새 세션, 가벼운 모델로 나눠 처리합니다." width="860" />
   </picture>
 </p>
 
