@@ -41,9 +41,11 @@ export type BandState = {
  * The model the previous turn's main loop actually ran on (JAO-SPEC §5 10b input
  * C.prevMainModel). Written with `lasts: "transcript"` so it comes back with the
  * conversation: each `claude -p --resume` turn is a new process, and so is a
- * hot reload. Null before the first routed turn.
+ * hot reload. Null before the first routed turn. `base` (0.12.0, D-025) is the
+ * session's own model at that turn: on a resume the engine starts the session
+ * on the last turn's model, and `base` is what the router runs it on instead.
  */
-export type PrevMainModel = { model: string } | null
+export type PrevMainModel = { model: string; base?: string } | null
 
 declare module 'claude-code' {
   interface PluginState {

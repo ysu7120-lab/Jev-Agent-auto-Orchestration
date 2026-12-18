@@ -98,7 +98,8 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 | `apexEnabled` | `false` | Let depth ≥ 2.5 reach the apex tier (may bill extra-usage credit on subscriptions) |
 | `routeMainEffort` | `true` | Adjust the main loop's effort |
 | `routeMainModel` | `true` | Change the main model on inline turns (on since 0.8.0, D-001 revised; `false` restores the old behavior) |
-| `routeMainModelGuard` | `true` | D-013: switch only to a tier below the current one, never on a deep turn |
+| `routeMainModelGuard` | `true` | D-013: never switch down on a deep turn |
+| `routeMainModelUp` | `true` | D-025: a turn decided to need a tier above the session's model runs on that tier's model (haiku session + analysis → opus), then returns. Off: the guard never raises |
 | `stickyMainModel` | `true` | D-015: an undecided turn keeps the previous turn's lower model (never below sonnet, only while depth < `stickyMaxDepth`) |
 | `stickyMaxDepth` | `1.0` | Depth ceiling for `stickyMainModel` |
 | `delegateEffort` | `medium` | D-011: main loop's effort on delegate/background turns (`low` · `medium` · `high` · `xhigh`) |
@@ -120,6 +121,7 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 |---|---|---|
 | `routeChildSessions` | `false` | Route a `claude` run that was started from inside another Claude Code session (its shell or a command hook). Off: JAO stands down there — nothing is classified, hinted or changed, no session is opened, the roster agents are not offered and the protocol skill reads as one line — so the model the launcher gave stays. A harness that launches sessions to measure JAO sets this to `true` |
 | `keepLaunchedModel` | `true` | In a session another session opened through the app's session tool, the brief is not classified and the main model and effort are never changed. Requests typed there still get delegation hints. A session JAO's own `autoNewSession` opened is routed as usual |
+| `restoreMainModel` | `true` | D-025: a session resumed without `--model` starts on its last turn's model; if JAO had switched that turn, the session runs on its own model again (said once; pick it with `/model` to fix what the screen shows) |
 
 ### Optional extensions (all off by default)
 

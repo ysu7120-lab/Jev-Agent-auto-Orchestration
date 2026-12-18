@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.11.0-059669" alt="version 0.11.0" />
+  <img src="https://img.shields.io/badge/version-0.12.0-059669" alt="version 0.12.0" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
   <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-64748b" alt="license PolyForm Noncommercial 1.0.0" />
@@ -233,10 +233,11 @@ JAO 가 모델 라우터가 아니라 오케스트레이션인 이유는 **요�
 
 메인 모델이 fable·opus 라도 인사·간단한 질문·사실 하나 찾기는 **haiku**, 보통 수준의 수정·작성은 **sonnet** 이 그 턴을 맡습니다(스펙 §5 10a).
 
-전환은 **내려갈 때만** 일어나고, 두 가지 가드가 붙습니다.
+반대로 메인 모델이 haiku·sonnet 인 세션에서 원인 분석·설계처럼 더 높은 티어가 필요한 턴은 **그 턴만 opus 로 올라갑니다**(`routeMainModelUp`, D-025). 다음 턴은 원래 모델로 돌아옵니다.
 
-- 올라가는 전환은 하지 않습니다. 품질을 올리는 일은 expert 위임의 몫입니다.
-- 어려운(deep) 턴은 바꾸지 않습니다. 원인 분석·설계 논의는 사용자가 고른 모델이 답합니다.
+- 어려운(deep) 턴은 내려가지 않습니다. 원인 분석·설계 논의는 사용자가 고른 모델보다 낮은 모델이 답하지 않습니다.
+- 올라가는 상한은 그 턴에 정해진 티어입니다. `apexEnabled` 를 켜지 않으면 opus 를 넘지 않습니다.
+- 한 턴의 전환은 세션의 모델을 바꾸지 않습니다. 모델을 지정하지 않고 세션을 이어 열면(`claude --resume`) Claude Code 가 직전 턴의 모델로 세션을 시작하는데, JAO 가 원래 모델을 기억해 두었다가 그 모델로 실행하고 한 줄로 알립니다(`restoreMainModel`).
 
 분류가 확실하지 않은 턴(결정 없음)은 **직전 턴의 낮은 모델을 유지** 합니다(§5 10b).
 
@@ -389,16 +390,16 @@ Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 �
 spec/                         표준 (하네스 독립)
   JAO-SPEC.md                 규격 본문 (한국어) · JAO-SPEC.en.md 영어 요약
   intents.ko.json / .en.json  Jev 질문 세트: 분류의 정의 (한국어 기본, 어미 단서 포함 · 영어 세트 동일 구조)
-  routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.4.0)
+  routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.5.0)
   vectors.json                준수 벡터 50개: 어떤 구현이든 통과해야 함
-plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.11.0)
+plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.12.0)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
   skills/jao-protocol/        메인 모델이 따르는 위임·핸드백 프로토콜 (SKILL.md)
 tools/sync_intents.py         spec JSON → generated.ts
 docs/COMPARISON.md            jev-model-router 와의 비교
-docs/DECISIONS.md             설계 결정 기록 D-001~D-024 (메인 모델 전환은 내려갈 때만·가드와 함께)
+docs/DECISIONS.md             설계 결정 기록 D-001~D-025 (메인 모델은 턴에 필요한 티어로·가드와 함께)
 docs/MEASUREMENT.md           결과 측정 방향과 경과 (지표 · 기준선 · 3단계 방법 · 측정 v3 결과)
 docs/UI-REFERENCES.md         라우팅 결정을 보여 주는 UI 사례와 JAO 적용안
 docs/VISIBILITY.md            서브에이전트 가시성: 지금 보이는 곳 · 기록 위치 · 연결 세션 매핑 설계안(보류)

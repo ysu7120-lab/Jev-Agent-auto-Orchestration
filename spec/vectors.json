@@ -1,6 +1,6 @@
 {
-  "$comment": "JAO 준수 벡터 v0.4 — 분류 답(answers)과 현재 상태(current)를 넣으면 기본 정책(routing-policy.default.json)이 내야 하는 결정(expect). TS(policy.test.ts)와 Python(run_eval.py --vectors) 구현이 모두 이 파일을 통과해야 한다. expect 에 없는 필드는 비교하지 않는다. mainEffort·mainModel 은 §5 10·10a 의 함수(mainEffortFor·mainModelFor)를 current 와 함께 호출한 값이다. continuity 가 null 이면 recent 가 없어 질문을 보내지 않은 경우다.",
-  "version": "0.4.0",
+  "$comment": "JAO 준수 벡터 v0.5 — 분류 답(answers)과 현재 상태(current)를 넣으면 기본 정책(routing-policy.default.json)이 내야 하는 결정(expect). TS(policy.test.ts)와 Python(run_eval.py --vectors) 구현이 모두 이 파일을 통과해야 한다. expect 에 없는 필드는 비교하지 않는다. mainEffort·mainModel 은 §5 10·10a 의 함수(mainEffortFor·mainModelFor)를 current 와 함께 호출한 값이다. continuity 가 null 이면 recent 가 없어 질문을 보내지 않은 경우다.",
+  "version": "0.5.0",
   "cases": [
     {
       "id": "chat-inline-low",
@@ -985,12 +985,105 @@
       }
     },
     {
+      "id": "main-model-raises-above-main-by-default",
+      "$comment": "D-025: 기본 정책(가드 켬·modelSwitchUp 켬) — sonnet 메인의 분석 턴은 그 턴만 opus 로 올라간다",
+      "answers": {
+        "kind": "analyze",
+        "kindConf": 0.95,
+        "depth": 1.8,
+        "depthConf": 0.8,
+        "heavy": 0.3,
+        "risky": 0.1,
+        "prose": 0.3,
+        "continuity": 0.9
+      },
+      "current": {
+        "mainEffort": "medium",
+        "mainModel": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "placement": "inline",
+        "tier": "deep",
+        "mainModel": "opus"
+      }
+    },
+    {
+      "id": "main-model-raises-haiku-main-on-hard-turn",
+      "$comment": "D-025: haiku 메인의 분석 턴은 opus 로 올라간다(제보 2026-12-18: 분석·추론 high 턴이 haiku 에 머묾)",
+      "answers": {
+        "kind": "analyze",
+        "kindConf": 0.95,
+        "depth": 1.8,
+        "depthConf": 0.8,
+        "heavy": 0.3,
+        "risky": 0.1,
+        "prose": 0.3,
+        "continuity": 0.9
+      },
+      "current": {
+        "mainEffort": "medium",
+        "mainModel": "claude-haiku-5-5"
+      },
+      "expect": {
+        "placement": "inline",
+        "tier": "deep",
+        "mainModel": "opus"
+      }
+    },
+    {
+      "id": "main-model-raises-haiku-main-to-balanced",
+      "$comment": "D-025: haiku 메인의 보통 수정 턴은 sonnet 으로 올라간다(결정 티어까지만)",
+      "answers": {
+        "kind": "edit",
+        "kindConf": 0.9,
+        "depth": 1.2,
+        "depthConf": 0.8,
+        "heavy": 0.2,
+        "risky": 0.1,
+        "prose": 0.3,
+        "continuity": 0.9
+      },
+      "current": {
+        "mainEffort": "medium",
+        "mainModel": "claude-haiku-5-5"
+      },
+      "expect": {
+        "placement": "inline",
+        "tier": "balanced",
+        "mainModel": "sonnet"
+      }
+    },
+    {
+      "id": "main-model-raise-keeps-light-turn-on-low-main",
+      "$comment": "D-025: 결정 티어가 메인과 같으면 그대로 — haiku 메인의 잡담은 haiku",
+      "answers": {
+        "kind": "chat",
+        "kindConf": 0.95,
+        "depth": 0.2,
+        "depthConf": 0.8,
+        "heavy": 0.1,
+        "risky": 0.1,
+        "prose": 0.2,
+        "continuity": 0.9
+      },
+      "current": {
+        "mainEffort": "medium",
+        "mainModel": "claude-haiku-5-5"
+      },
+      "expect": {
+        "placement": "inline",
+        "tier": "fast",
+        "mainModel": null
+      }
+    },
+    {
       "id": "main-model-guard-never-switches-up",
-      "$comment": "D-013 가드: 메인보다 높은 티어로는 바꾸지 않는다(올리기는 D-010 expert 의 몫)",
+      "$comment": "D-013 가드 + modelSwitchUp 끔: 메인보다 높은 티어로는 바꾸지 않는다(0.4.0 동작 — 올리기는 D-010 expert 의 몫)",
       "policy": {
         "main": {
           "routeModel": true,
-          "modelSwitchGuard": true
+          "modelSwitchGuard": true,
+          "modelSwitchUp": false
         }
       },
       "answers": {

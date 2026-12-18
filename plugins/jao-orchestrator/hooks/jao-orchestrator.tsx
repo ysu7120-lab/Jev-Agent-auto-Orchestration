@@ -46,9 +46,11 @@
  * of labels and numbers (never the user's text) to a JSONL ledger under the
  * Claude config folder, so decisions can be audited and thresholds tuned.
  *
- * Safeguards: the main loop's model changes only downwards, never on a deep
- * turn, and an undecided turn keeps the previous lower model (D-013, D-015;
- * `routeMainModel: false` leaves the model alone); a classifier that fails
+ * Safeguards: the main loop's model never goes down on a deep turn, goes up
+ * only to the tier the turn was decided to need (D-025), and an undecided turn
+ * keeps the previous lower model (D-013, D-015; `routeMainModel: false` leaves
+ * the model alone); a resumed session that the engine started on the last
+ * turn's model runs on its own model again (D-025, `restoreMainModel`); a classifier that fails
  * `breakerLimit` times in a row is not called again this session
  * (passthrough); an Agent call's input is never rewritten (auto mode refuses
  * a call whose input a hook changed) and only roster agents are routed; a
@@ -77,6 +79,7 @@ import { SPEC_FORMAT, EXAMPLE_SPEC, generateFiles, safeRelativeDir, validateServ
 import { planRender, renderHtml, renderMarkdown } from './render'
 import {
   KINDS,
+  aliasOfModel,
   bareCommand,
   continuedMainModel,
   isRequestOrigin,
@@ -96,6 +99,7 @@ import {
   mainEffortFor,
   mainModelFor,
   stickyMainModel,
+  restoredMainModel,
   parseMode,
   pendingDecisions,
   isTypedRequest,
@@ -113,6 +117,7 @@ import {
   plainDecision,
   plainStatus,
   readyText,
+  restoredModelText,
   standDownText,
 } from './ui-text'
 import type { AgentNote } from './ui-text'
@@ -120,7 +125,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.11.0'
+const PLUGIN_VERSION = '0.12.0'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -205,6 +210,8 @@ interface Config {
   routeChildSessions: boolean
   /** D-024: in a session another session opened through the app's session tool, never change the main loop's model or effort. */
   keepLaunchedModel: boolean
+  /** D-025: when a resumed session starts on the model JAO put its last turn on, run it on the session's own model. */
+  restoreMainModel: boolean
 }
 
 /** How the transcript lines read: a sentence, the numbers line, or the sentence with the numbers under it. */
@@ -246,6 +253,14 @@ interface State {
   mainModel: string | null
   /** The model the previous turn actually ran on, after any §5 10a/10b change; null before the first turn (§5 10b input). */
   prevMainModel: string | null
+  /** D-025: the engine's model at this process's first routed turn of the conversation; null before it. */
+  firstModel: string | null
+  /** D-025: the session's own model, when the engine resumed the conversation on the last turn's; null when the engine's model stands. */
+  restore: string | null
+  /** D-025: the conversation the fields above belong to (its transcript); undefined before the first turn. */
+  conversation: string | null | undefined
+  /** What was last written as PREV_MAIN_MODEL, so an unchanged value is not written again. */
+  keptWritten: string | null
   /** The last hint told the model to delegate or open a session; null until read from the conversation. */
   prevHintAway: boolean | null
   /** The last prompt's classifier answers, kept for an undecided turn's §5 10b check; cleared once the turn consumes them. */
@@ -295,6 +310,8 @@ function readConfig(options: Record<string, unknown>): Config {
       // D-013 option: with routeMainModel on, only switch below the main's tier and never on a deep turn
       modelSwitchGuard: flag('routeMainModelGuard', DEFAULT_POLICY.main.modelSwitchGuard ?? false),
       // D-015 option (§5 10b): an undecided turn keeps the previous turn's lower model (depth under stickyMaxDepth, never below the floor tier)
+      // D-025 option (§5 10a): a decided tier above the main's raises this turn to that tier's model
+      modelSwitchUp: flag('routeMainModelUp', DEFAULT_POLICY.main.modelSwitchUp ?? false),
       stickyModel: flag('stickyMainModel', DEFAULT_POLICY.main.stickyModel ?? false),
       stickyMaxDepth: number('stickyMaxDepth', DEFAULT_POLICY.main.stickyMaxDepth ?? 1.0),
     },
@@ -361,6 +378,7 @@ function readConfig(options: Record<string, unknown>): Config {
     autoNewSessionMax: Math.max(1, Math.floor(number('autoNewSessionMax', 3))),
     routeChildSessions: flag('routeChildSessions', false),
     keepLaunchedModel: flag('keepLaunchedModel', true),
+    restoreMainModel: flag('restoreMainModel', true),
   }
 }
 
@@ -611,15 +629,69 @@ async function readPrevMainModel($: EngineInterface, state: State): Promise<stri
     return null
   }
 }
-/** Remember the model this turn runs on, for the next turn's §5 10b — in memory and with the conversation. */
-async function notePrevMainModel($: EngineInterface, state: State, model: string | null, keep: boolean): Promise<void> {
+/**
+ * Remember the model this turn runs on and the session's own model at this
+ * turn, in memory and with the conversation: the next turn's §5 10b reads the
+ * first, and a resumed process reads both (D-025).
+ */
+async function notePrevMainModel($: EngineInterface, state: State, model: string | null, base: string | null, keep: boolean): Promise<void> {
   state.prevMainModel = model
   if (!keep || !model) return
+  const value = base ? { model, base } : { model }
+  const written = JSON.stringify(value)
+  if (written === state.keptWritten) return
   try {
-    await $.state.set(PREV_MAIN_MODEL, { model }, { lasts: 'transcript' })
+    await $.state.set(PREV_MAIN_MODEL, value, { lasts: 'transcript' })
+    state.keptWritten = written
   } catch {
     // a state write that fails never touches routing
   }
+}
+
+/**
+ * D-025. The model this turn treats as the session's own. The engine's, except
+ * in a resumed conversation that the engine started on the model JAO had put
+ * its last turn on: then the model the session had before that turn, read from
+ * what that turn left with the conversation. Checked once per conversation and
+ * process; a model the person picks afterwards (`/model`) stands.
+ */
+async function sessionModel($: EngineInterface, config: Config, state: State, engineModel: string | undefined): Promise<string | undefined> {
+  if (!engineModel || !config.policy.main.routeModel || !config.restoreMainModel) return engineModel
+  let conversation: string | null = null
+  try {
+    conversation = (await $.session.info()).transcriptPath ?? null
+  } catch {
+    conversation = null
+  }
+  if (conversation !== state.conversation) {
+    // another conversation in the same process (/resume, /clear): nothing of the old one applies
+    if (state.conversation !== undefined) {
+      state.firstModel = null
+      state.restore = null
+      state.prevMainModel = null
+      state.keptWritten = null
+    }
+    state.conversation = conversation
+  }
+  if (state.firstModel === null) {
+    state.firstModel = engineModel
+    let kept: { model?: string; base?: string } | null = null
+    try {
+      kept = (await $.state.get(PREV_MAIN_MODEL)).value ?? null
+    } catch {
+      kept = null
+    }
+    state.restore = restoredMainModel(kept, engineModel, config.policy)
+    if (config.logDecisions) {
+      const resumed = aliasOfModel(engineModel, config.policy)
+      if (state.restore) {
+        say($, config, restoredModelText(resumed, aliasOfModel(state.restore, config.policy), config.locale), `resumed on ${engineModel}, the last turn's model; the session's own is ${state.restore}: turns run on it (restoreMainModel, D-025)`)
+      }
+    }
+  } else if (state.restore && engineModel !== state.firstModel) {
+    state.restore = null
+  }
+  return state.restore ?? engineModel
 }
 /** Whether a delegation hint is still the last word in the conversation: memory first, else the value kept with it. */
 async function readPrevHintAway($: EngineInterface, state: State): Promise<boolean> {
@@ -776,8 +848,9 @@ function statusText(config: Config, state: State, enabled: boolean): string {
     `JAO ${PLUGIN_VERSION} (spec ${SPEC_VERSION}) · ${enabled ? 'on' : 'off'} · mode ${config.mode} · locale ${config.locale} · question set ${config.specHash}`,
     `backend: ${config.provider === 'typesafe' ? `typesafe ${config.url} (${config.jevModel}${config.classifySamples > 1 ? ` × ${config.classifySamples} samples` : ''})` : 'built-in classifier (advisory only)'}${state.breaker.open ? ' · BREAKER OPEN (passthrough; /jao on resets)' : ''}`,
     `tiers: fast=${p.tiers.fast} balanced=${p.tiers.balanced} deep=${p.tiers.deep} apex=${p.tiers.apex}${p.apexEnabled ? '' : ' (off)'}`,
-    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} contextWindow=${config.contextWindow}`,
+    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} modelUp=${config.policy.main.modelSwitchUp === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} contextWindow=${config.contextWindow}`,
     `session: ${state.child && !config.routeChildSessions ? 'child of another session · standing down (routeChildSessions)' : state.child ? 'child of another session · routed (routeChildSessions)' : state.launched ? `opened by another session${config.keepLaunchedModel ? ' · main model and effort kept as launched (keepLaunchedModel)' : ''}` : 'the person\'s own'}`,
+    ...(state.restore ? [`main model: ${state.restore} (the engine resumed this session on ${state.firstModel}, the last turn's model; restoreMainModel)`] : []),
     `ledger: ${config.recordStats ? (state.ledgerFile || '(resolved on first write)') : 'off (recordStats)'}`,
     `extensions: render=${config.renderEnabled ? 'on' : 'off'} backend=${config.backendEnabled ? 'on' : 'off'} compaction=${config.compactWithJev ? 'tools' : 'off'}${config.compactByTopic ? '+topic' : ''}`,
     last ? `last: ${last.plain}` : 'last: none yet',
@@ -925,6 +998,10 @@ export const register: Register = (on, options) => {
     ledgerFile: '',
     mainModel: null,
     prevMainModel: null,
+    firstModel: null,
+    restore: null,
+    conversation: undefined,
+    keptWritten: null,
     prevHintAway: null,
     lastAnswers: null,
     lastOffer: null,
@@ -1226,7 +1303,6 @@ export const register: Register = (on, options) => {
   // --- the main loop's effort for the turn ---------------------------------
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
-    if (e.model) state.mainModel = e.model
 
     // Every request after the first reuses what the turn settled on, so the
     // effort does not change under the turn's own tool loop.
@@ -1246,46 +1322,55 @@ export const register: Register = (on, options) => {
       if (oldest === undefined) break
       state.agentNotes.delete(oldest)
     }
-    const sticky = config.policy.main.routeModel && config.policy.main.stickyModel === true
+    const routes = config.policy.main.routeModel
+    const sticky = routes && config.policy.main.stickyModel === true
     // D-024: in a session another session opened, the launcher's model and effort stand for every turn.
     if (config.keepLaunchedModel && (await readLaunched($, state))) {
+      if (e.model) state.mainModel = e.model
       state.lastAnswers = null
-      await notePrevMainModel($, state, e.model ?? null, sticky)
+      await notePrevMainModel($, state, e.model ?? null, e.model ?? null, routes)
       return yield* next(e)
     }
+    // D-025: the session's own model. The engine's, unless it resumed the conversation on the last turn's.
+    const main = await sessionModel($, config, state, e.model)
+    if (main) state.mainModel = main
+    // A turn that changes nothing still names the session's own model when the engine's is not it.
+    const own = state.restore
     if (!decision) {
       // §5 10b (D-015): an undecided turn right after a switch-down keeps the lower model
       // instead of returning to the main's and rewriting its whole cache.
       const prev = sticky || continuation ? await readPrevMainModel($, state) : null
       const keep = continuation
-        ? continuedMainModel({ mainModel: e.model, prevMainModel: prev }, config.policy)
-        : stickyMainModel(state.lastAnswers, { mainModel: e.model, prevMainModel: prev }, config.policy)
+        ? continuedMainModel({ mainModel: main, prevMainModel: prev }, config.policy)
+        : stickyMainModel(state.lastAnswers, { mainModel: main, prevMainModel: prev }, config.policy)
       state.lastAnswers = null
-      if (!keep) {
-        await notePrevMainModel($, state, e.model ?? null, sticky)
+      const model = keep ?? own
+      if (!model) {
+        await notePrevMainModel($, state, main ?? null, main ?? null, routes)
         return yield* next(e)
       }
-      state.applied = { model: keep }
-      await notePrevMainModel($, state, keep, sticky)
-      if (config.logDecisions) {
+      state.applied = { model }
+      await notePrevMainModel($, state, model, main ?? null, routes)
+      if (keep && config.logDecisions) {
         say($, config, mainLoopText({ model: keep }, config.locale), `main loop → model ${keep} (${continuation ? "a notification turn continues the previous turn's model, D-017" : "undecided turn keeps the previous turn's model, §5 10b"})`)
       }
-      return yield* next({ ...e, model: keep })
+      return yield* next({ ...e, model })
     }
     state.lastAnswers = null
 
     const change: { model?: string; effort?: Effort } = {}
     const effort = mainEffortFor(decision, { mainEffort: e.effort }, config.policy)
     if (effort) change.effort = effort
-    // §5 10a: the main model for this turn (routeMainModel; the D-013 guard keeps hard turns on the user's model)
-    const model = mainModelFor(decision, { mainModel: e.model, mainEffort: e.effort }, config.policy)
+    // §5 10a: the main model for this turn (routeMainModel; the D-013 guard keeps hard turns on the user's model, D-025 raises a turn that needs more)
+    const model = mainModelFor(decision, { mainModel: main, mainEffort: e.effort }, config.policy)
     if (model) change.model = model
-    state.applied = Object.keys(change).length > 0 ? change : null
-    await notePrevMainModel($, state, change.model ?? e.model ?? null, sticky)
+    const applied = own && !change.model ? { ...change, model: own } : change
+    state.applied = Object.keys(applied).length > 0 ? applied : null
+    await notePrevMainModel($, state, applied.model ?? main ?? null, main ?? null, routes)
     if (config.logDecisions) {
       $.ui.status(config.logStyle === 'technical' ? describeStatus(decision, effort) : plainStatus(decision, effort, config.locale))
     }
-    if (state.applied && config.logDecisions) {
+    if (Object.keys(change).length > 0 && config.logDecisions) {
       const what = [change.model && `model ${change.model}`, change.effort && `effort ${change.effort}`]
         .filter(Boolean)
         .join(', ')

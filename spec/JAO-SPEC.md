@@ -1,4 +1,4 @@
-# JAO 표준 v0.4 — Jev 기반 에이전트 자동 오케스트레이션
+# JAO 표준 v0.5 — Jev 기반 에이전트 자동 오케스트레이션
 
 **JAO (Jev Agent Auto-Orchestration)** 는 의도 분류 모델 Jev(TypeSafe System One)로 요청을 분류해
 **어디서(배치) · 누가(역할) · 어떤 모델로(티어) · 얼마나 깊게(effort)** 처리할지 자동으로 정하는 표준이다.
@@ -40,7 +40,7 @@ claude-code-templates 의 `jev-model-router`(v0.4.2)는 모델 티어와 effort 
 
 | 용어 | 뜻 |
 |---|---|
-| **메인 세션** | 사용자가 직접 대화하는 모델 루프. 모델은 가벼운 턴에서 내려갈 때만 바뀐다(§5 10a·10b, §7). `main.routeModel` 이 꺼져 있으면 바뀌지 않는다 |
+| **메인 세션** | 사용자가 직접 대화하는 모델 루프. 모델은 턴마다 그 턴에 필요한 티어로 바뀐다: 가벼운 턴은 내려가고, 메인보다 높은 티어가 필요한 턴은 올라가며, 어려운 턴은 내려가지 않는다(§5 10a·10b, §7). `main.routeModel` 이 꺼져 있으면 바뀌지 않는다 |
 | **의도 분류기** | Jev. 텍스트를 생성하지 않고 정해 둔 선택지에 보정된 확률·신뢰도를 돌려주는 System One 모델. 70–500 ms, 입력 100만 토큰당 $0.042 |
 | **kind** | 요청을 처리하려면 해야 하는 일의 성격(8종). 주제가 아니다 |
 | **depth** | 단계적 추론 필요량. 0–3 점수 |
@@ -151,7 +151,7 @@ flowchart TD
     S7 --> S8["8~9 안전<br/>risky → deep·high·확인·inline<br/>neverDelegate → inline"]
     S8 --> S9["9a expert 는 메인 티어 이상<br/>메인이 최상위면 inline·xhigh"]
     S9 --> S10["10 메인 effort<br/>올림 ≥ 0.3 · 내림 ≥ 0.6"]
-    S10 --> S10a["10a 메인 모델<br/>inline 일 때만, 내려갈 때만<br/>deep 턴 제외"]
+    S10 --> S10a["10a 메인 모델<br/>inline 일 때만<br/>deep 턴은 내리지 않음, 위로는 결정 티어까지"]
     S10a --> S11["11 서브에이전트 model·effort·agent<br/>로스터에 없으면 위임 안 함"]
 ```
 
@@ -164,7 +164,7 @@ flowchart TD
 | 7~9 | deep 티어 ↑ · shallow ↓, risky 는 deep·high·확인·inline, `neverDelegate` |
 | 9a | expert 는 메인 티어 이상. 메인이 최상위면 위임 대신 inline·xhigh |
 | 10 | 메인 effort: 올림 신뢰도 ≥ 0.3, 내림 ≥ 0.6 |
-| 10a | 메인 모델: inline 일 때만, 내려갈 때만(`modelSwitchGuard`), deep 턴은 변경 없음 |
+| 10a | 메인 모델: inline 일 때만. 결정 티어 < 메인이면 내림(deep 턴 제외, `modelSwitchGuard`), 결정 티어 > 메인이면 그 턴만 올림(`modelSwitchUp`) |
 | 10b | 결정 없음 턴: 직전 낮은 모델 유지(depth < 1.0, 하한 balanced). `prevMainModel` 은 세션 상태로 유지 |
 | 11 | 서브에이전트 model·effort·agent. 로스터에 없는 역할은 위임하지 않음 |
 
@@ -230,7 +230,7 @@ model="sonnet", effort="high" 를 지정해 작업 전체를 맡기고, 결과 �
 
 | # | 규칙 | 내용 |
 |---|---|---|
-| 1 | **내려갈 때만, 가드와 함께** | 쉬운·보통 inline 턴은 메인보다 낮은 티어로(§5 10a). 올라가는 전환과 어려운(deep) 턴은 `main.modelSwitchGuard` 가 막고, 결정 없음 턴은 직전의 낮은 모델을 유지해 복귀의 캐시 재작성을 줄인다(§5 10b). 가벼운 세션에서 이득. `routeModel=false` 면 모델은 그대로, effort 만 조절 |
+| 1 | **턴에 필요한 티어로, 가드와 함께** | 쉬운·보통 inline 턴은 메인보다 낮은 티어로(§5 10a). 어려운(deep) 턴이 메인보다 낮은 모델로 내려가는 것은 `main.modelSwitchGuard` 가 막고, 결정 티어가 메인보다 높은 턴은 그 턴만 결정 티어로 올린다(`main.modelSwitchUp`, D-025 — 끄면 올리지 않는다). 결정 없음 턴은 직전의 낮은 모델을 유지해 복귀의 캐시 재작성을 줄인다(§5 10b). 한 턴의 전환은 세션의 모델을 바꾸지 않는다: 하네스가 대화를 이어 열 때 직전 턴의 모델을 세션 모델로 삼으면, 구현은 세션의 원래 모델을 상태로 보관해 되돌린다. 가벼운 세션에서 이득. `routeModel=false` 면 모델은 그대로, effort 만 조절 |
 | 2 | **읽기는 밖에서** | `heavy` 인 일은 scout/expert 가 읽고 요약만 반환 |
 | 3 | **주제가 바뀌면 분리** | `continuity` 낮은 실질 작업은 새 세션, 가벼운 작업은 서브에이전트 |
 | 4 | **위험한 실행은 메인이, 확인을 거쳐** | 자동 위임하지 않는다 |

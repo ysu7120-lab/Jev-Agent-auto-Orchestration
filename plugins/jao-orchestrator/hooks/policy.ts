@@ -249,10 +249,13 @@ export function mainEffortFor(
  * JAO-SPEC §5 step 10a: the main loop's model for this inline turn, or null to
  * leave it as it is. Off unless `main.routeModel`.
  *
- * With `main.modelSwitchGuard` (D-013, default off) the switch only goes down
- * from the main's tier and never on a deep turn: a hard question is never
- * answered by a lesser model than the one the user chose, and raising is the
- * expert role's job (step 9a). Without the guard this is the pre-0.4 behaviour:
+ * With `main.modelSwitchGuard` (D-013, default on) a turn never goes down on a
+ * deep decision: a hard question is never answered by a lesser model than the
+ * one the user chose. A decided tier ABOVE the main's raises the turn to that
+ * tier's model when `main.modelSwitchUp` is on (D-025, default on): a session
+ * whose model is haiku or sonnet does not answer an analysis on it. With
+ * `modelSwitchUp` off the guard never raises (0.4.0: raising was the expert
+ * role's job alone, step 9a). Without the guard this is the pre-0.4 behaviour:
  * any inline turn whose tier differs from the main's switches, up or down.
  */
 export function mainModelFor(decision: Decision, current: Current, policy: Policy): string | null {
@@ -264,7 +267,7 @@ export function mainModelFor(decision: Decision, current: Current, policy: Polic
   if (mainTier === decision.tier) return null
   if (guard) {
     const order = policy.tierOrder
-    if (order.indexOf(decision.tier) > order.indexOf(mainTier)) return null
+    if (order.indexOf(decision.tier) > order.indexOf(mainTier)) return policy.main.modelSwitchUp === true ? decision.model : null
     if (order.indexOf(decision.tier) >= order.indexOf('deep')) return null
   }
   return decision.model
@@ -297,6 +300,40 @@ export function stickyMainModel(answers: Answers | null, current: Current, polic
   const tier = order.indexOf(prev) < order.indexOf(floor) ? floor : prev
   if (order.indexOf(tier) >= order.indexOf(base)) return null
   return policy.tiers[tier]
+}
+
+/**
+ * D-025. The session's own model when the engine resumed the conversation on
+ * the model JAO had put the LAST TURN on, or null when the engine's model
+ * stands. On a resume the engine takes the session's model from the
+ * transcript's last turn and cannot tell a mod's one-turn change from the
+ * person's choice; without this a session whose last turn went down to haiku
+ * comes back as a haiku session, and every rule here that reads "the main's
+ * model" then reads haiku (2.1.347, verified 2026-12-18).
+ *
+ * `kept` is what the previous turn left with the conversation: the model it
+ * ran on and the session's model at that moment (`base`). The base is restored
+ * only when the last turn ran on another tier than the base (lowered, or
+ * raised by 10a) and the engine came back on exactly that tier.
+ */
+export function restoredMainModel(
+  kept: { model?: string | null; base?: string | null } | null | undefined,
+  engineModel: string | null | undefined,
+  policy: Policy,
+): string | null {
+  if (!policy.main.routeModel || !kept?.model || !kept.base) return null
+  const ran = tierOfModel(kept.model, policy)
+  const base = tierOfModel(kept.base, policy)
+  const now = tierOfModel(engineModel, policy)
+  if (ran === null || base === null || now === null) return null
+  if (ran === base || now !== ran) return null
+  return kept.base
+}
+
+/** The policy's alias for a model id (`claude-sonnet-5-5` → `sonnet`); the id itself when it names no tier. */
+export function aliasOfModel(model: string, policy: Policy): string {
+  const tier = tierOfModel(model, policy)
+  return tier ? policy.tiers[tier] : model
 }
 
 /**

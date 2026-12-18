@@ -1,4 +1,4 @@
-# JAO Standard v0.4 — Jev Agent Auto-Orchestration (English summary)
+# JAO Standard v0.5 — Jev Agent Auto-Orchestration (English summary)
 
 The normative text is the Korean [JAO-SPEC.md](JAO-SPEC.md); this is a faithful condensed version. The JSON files beside it (`intents.*.json`, `routing-policy.default.json`, `vectors.json`) are language-neutral and normative.
 
@@ -17,7 +17,7 @@ The standard is harness-independent; `plugins/jao-orchestrator/` is the Claude C
 
 | Term | Meaning |
 |---|---|
-| main session | The loop the user talks to. Its model changes only downwards on light turns (§5 10a–10b, §7); never with `main.routeModel` off. |
+| main session | The loop the user talks to. Its model follows the tier each turn needs: down on light turns, up on a turn decided above the main, never down on a hard turn (§5 10a–10b, §7); never with `main.routeModel` off. |
 | kind | The nature of the work, 8 classes (§3). Not the topic. |
 | depth | How much step-by-step reasoning is needed, 0–3. |
 | placement | `inline` (main handles it) · `delegate` (subagent, wait) · `background` (background subagent) · `session` (recommend a new session). |
@@ -84,7 +84,7 @@ flowchart TD
     S7 --> S8["8-9 safety<br/>risky → deep·high·confirm·inline<br/>neverDelegate → inline"]
     S8 --> S9["9a expert ≥ main tier<br/>main on top → inline·xhigh"]
     S9 --> S10["10 main effort<br/>raise ≥ 0.3 · lower ≥ 0.6"]
-    S10 --> S10a["10a main model<br/>inline only, downwards only<br/>no change on deep turns"]
+    S10 --> S10a["10a main model<br/>inline only<br/>never down on deep turns, up to the decided tier"]
     S10a --> S11["11 subagent model·effort·agent<br/>role not in roster → no delegation"]
 ```
 
@@ -121,7 +121,7 @@ An implementation is "JAO policy conformant" when it passes every case in `vecto
 
 ## 7. Main-session protection rules
 
-1. Switch the main model only downwards and only with the guard: easy and ordinary inline turns go to a lower tier (§5 10a), raising and deep turns are blocked by `main.modelSwitchGuard`, undecided turns keep the previous lower model (§5 10b); a return to the main model rewrites its cache, so the switch pays off in light sessions; `routeModel=false` leaves the model alone and adjusts effort only. 2. Reading happens outside (scout/expert). 3. Topic change → separate (session for substantial work, subagent for light work). 4. Risky execution stays in main, with confirmation, never auto-delegated. 5. Handback ≤ 15 lines.
+1. Switch the main model to the tier the turn needs, with the guard: easy and ordinary inline turns go to a lower tier (§5 10a), a deep turn never goes below the main (`main.modelSwitchGuard`), a turn decided above the main is raised to that tier for that turn only (`main.modelSwitchUp`, D-025; off = never raise), undecided turns keep the previous lower model (§5 10b); a one-turn switch never changes the session's model — where the harness resumes a conversation on its last turn's model, the implementation keeps the session's own model as state and restores it; a return to the main model rewrites its cache, so the switch pays off in light sessions; `routeModel=false` leaves the model alone and adjusts effort only. 2. Reading happens outside (scout/expert). 3. Topic change → separate (session for substantial work, subagent for light work). 4. Risky execution stays in main, with confirmation, never auto-delegated. 5. Handback ≤ 15 lines.
 
 ## 8. Conformance levels
 

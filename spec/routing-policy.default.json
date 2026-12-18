@@ -1,6 +1,6 @@
 {
   "$comment": "JAO 표준 기본 라우팅 정책 v0.1. 분류 결과(kind·depth·heavy·risky·prose·continuity)를 배치(placement)·역할(role)·모델 티어(tier)·추론 깊이(effort)로 바꾸는 규칙. 결정 절차는 JAO-SPEC.md §5, 구현은 plugins/jao-orchestrator/hooks/policy.ts 와 eval/run_eval.py, 검증 벡터는 vectors.json.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "tiers": {
     "$comment": "티어 → Claude Code 모델 별칭. Agent 도구의 model 값과 같은 어휘(haiku·sonnet·opus·fable)를 쓴다.",
     "fast": "haiku",
@@ -146,11 +146,12 @@
     }
   },
   "main": {
-    "$comment": "메인 모델 전환(2026-12-07, D-001 개정 — 사용자 결정): routeModel · modelSwitchGuard · stickyModel 은 기본 참. 쉬운·보통 inline 턴은 메인보다 낮은 티어로 내려가고(§5 10a), 어려운(deep) 턴과 올라가는 전환은 가드가 막고(D-013 — GU 세트 Q1(2026-12-06)에서 가드 없이는 fable 메인의 어려운 턴 13/60 이 opus 로 내려갔다), 결정 없음 턴은 직전 턴의 낮은 모델을 유지한다(§5 10b, D-015: depth 가 stickyMaxDepth(1.0) 미만일 때만, 하한 티어는 stickyFloorTier(balanced); 복귀마다 캐시 재작성 +$0.17). 측정 v3(2026-12-07, 12세션): 이 묶음은 B-fable 대비 가벼운 세션 −33% · 섞인 세션 +17% · 전체 +2.2%, 품질은 사람 판정으로 차이 없음. routeModel=false 가 이전 기본(메인 모델 불변, effort 만 조절). 위임 턴의 메인 effort 는 delegateEffort.",
+    "$comment": "메인 모델 전환(2026-12-07, D-001 개정 — 사용자 결정): routeModel · modelSwitchGuard · stickyModel 은 기본 참. 쉬운·보통 inline 턴은 메인보다 낮은 티어로 내려가고(§5 10a), 어려운(deep) 턴과 올라가는 전환은 가드가 막고(D-013 — GU 세트 Q1(2026-12-06)에서 가드 없이는 fable 메인의 어려운 턴 13/60 이 opus 로 내려갔다), 결정 없음 턴은 직전 턴의 낮은 모델을 유지한다(§5 10b, D-015: depth 가 stickyMaxDepth(1.0) 미만일 때만, 하한 티어는 stickyFloorTier(balanced); 복귀마다 캐시 재작성 +$0.17). 측정 v3(2026-12-07, 12세션): 이 묶음은 B-fable 대비 가벼운 세션 −33% · 섞인 세션 +17% · 전체 +2.2%, 품질은 사람 판정으로 차이 없음. routeModel=false 가 이전 기본(메인 모델 불변, effort 만 조절). 위임 턴의 메인 effort 는 delegateEffort. modelSwitchUp(2026-12-18, D-025 — 사용자 결정): 가드가 켜져 있어도 결정 티어가 메인보다 높은 inline 턴은 그 턴만 결정 티어의 모델로 올린다(메인이 haiku·sonnet 인 세션의 분석·기획 턴이 낮은 모델에 머물던 문제). false 면 0.4.0 의 \"내려갈 때만\".",
     "routeEffort": true,
     "routeModel": true,
     "delegateEffort": "medium",
     "modelSwitchGuard": true,
+    "modelSwitchUp": true,
     "stickyModel": true,
     "stickyMaxDepth": 1.0,
     "stickyFloorTier": "balanced"

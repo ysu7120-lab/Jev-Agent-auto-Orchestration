@@ -2,12 +2,12 @@
 // Edit the spec files and run `python tools/sync_intents.py`.
 import type { IntentSet, Locale, Policy, Vector } from './types'
 
-export const SPEC_VERSION = "0.4.0"
+export const SPEC_VERSION = "0.5.0"
 
 /** The Jev question sets, by locale (spec/intents.*.json). */
 export const INTENTS: Record<Locale, IntentSet> = {
   ko: {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "locale": "ko",
     "jev_model": "jev-1.14.0",
     "approval_cues": [
@@ -99,7 +99,7 @@ export const INTENTS: Record<Locale, IntentSet> = {
     }
   },
   en: {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "locale": "en",
     "jev_model": "jev-1.14.0",
     "approval_cues": [
@@ -184,7 +184,7 @@ export const INTENTS: Record<Locale, IntentSet> = {
 
 /** The default routing policy (spec/routing-policy.default.json). */
 export const DEFAULT_POLICY: Policy = {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "tiers": {
     "fast": "haiku",
     "balanced": "sonnet",
@@ -329,6 +329,7 @@ export const DEFAULT_POLICY: Policy = {
     "routeModel": true,
     "delegateEffort": "medium",
     "modelSwitchGuard": true,
+    "modelSwitchUp": true,
     "stickyModel": true,
     "stickyMaxDepth": 1.0,
     "stickyFloorTier": "balanced"
@@ -1338,11 +1339,100 @@ export const VECTORS: readonly Vector[] = [
     }
   },
   {
+    "id": "main-model-raises-above-main-by-default",
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.95,
+      "depth": 1.8,
+      "depthConf": 0.8,
+      "heavy": 0.3,
+      "risky": 0.1,
+      "prose": 0.3,
+      "continuity": 0.9
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-sonnet-5-5"
+    },
+    "expect": {
+      "placement": "inline",
+      "tier": "deep",
+      "mainModel": "opus"
+    }
+  },
+  {
+    "id": "main-model-raises-haiku-main-on-hard-turn",
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.95,
+      "depth": 1.8,
+      "depthConf": 0.8,
+      "heavy": 0.3,
+      "risky": 0.1,
+      "prose": 0.3,
+      "continuity": 0.9
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-haiku-5-5"
+    },
+    "expect": {
+      "placement": "inline",
+      "tier": "deep",
+      "mainModel": "opus"
+    }
+  },
+  {
+    "id": "main-model-raises-haiku-main-to-balanced",
+    "answers": {
+      "kind": "edit",
+      "kindConf": 0.9,
+      "depth": 1.2,
+      "depthConf": 0.8,
+      "heavy": 0.2,
+      "risky": 0.1,
+      "prose": 0.3,
+      "continuity": 0.9
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-haiku-5-5"
+    },
+    "expect": {
+      "placement": "inline",
+      "tier": "balanced",
+      "mainModel": "sonnet"
+    }
+  },
+  {
+    "id": "main-model-raise-keeps-light-turn-on-low-main",
+    "answers": {
+      "kind": "chat",
+      "kindConf": 0.95,
+      "depth": 0.2,
+      "depthConf": 0.8,
+      "heavy": 0.1,
+      "risky": 0.1,
+      "prose": 0.2,
+      "continuity": 0.9
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-haiku-5-5"
+    },
+    "expect": {
+      "placement": "inline",
+      "tier": "fast",
+      "mainModel": null
+    }
+  },
+  {
     "id": "main-model-guard-never-switches-up",
     "policy": {
       "main": {
         "routeModel": true,
-        "modelSwitchGuard": true
+        "modelSwitchGuard": true,
+        "modelSwitchUp": false
       }
     },
     "answers": {

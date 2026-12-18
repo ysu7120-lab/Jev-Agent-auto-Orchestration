@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -140,6 +140,12 @@
       "type": "boolean",
       "title": "Guard the main-model switch",
       "description": "D-013 option (on by default since 0.8.0, with routeMainModel). With routeMainModel on, switch the main model only to a tier below the current one, and never on a deep (hard) turn: a fable main keeps fable for analyze and plan turns instead of dropping to opus. Found on the general-user prompt set 2026-12-06, where 13 of 60 turns would have gone down on hard questions.",
+      "default": true
+    },
+    "routeMainModelUp": {
+      "type": "boolean",
+      "title": "Raise the main model on turns that need more",
+      "description": "D-025 option (on by default since 0.12.0, with routeMainModel and the guard). When a turn handled here is decided to need a tier above the session's model (an analysis or a plan in a haiku or sonnet session), that turn runs on that tier's model and the next turn returns. Never above opus unless apexEnabled. Each switch up writes the higher model's prompt cache for the whole conversation, so in a long session it costs more than a switch down. Turn off for the 0.11.0 behaviour (the guard never raises).",
       "default": true
     },
     "stickyMainModel": {
@@ -391,6 +397,12 @@
       "type": "boolean",
       "title": "Keep the model of a session another session opened",
       "description": "A session opened through the app's session tool by another session (a hook, a harness, the model itself) starts with that session's brief. On by default (D-024): the brief is not classified, and the main model and effort of that session are never changed, so a model its launcher fixed stays fixed. Requests you type there still get delegation hints. A session JAO's own autoNewSession opened is yours and is routed as usual. Turn off to change the model there too.",
+      "default": true
+    },
+    "restoreMainModel": {
+      "type": "boolean",
+      "title": "Restore the session's model after a resume",
+      "description": "D-025 (on by default since 0.12.0). When a conversation is resumed without naming a model (claude --resume, --continue), Claude Code starts it on the model of its last turn; if JAO had switched that turn (to haiku for a goodbye), the whole session would continue on that model. JAO keeps the session's own model with the conversation and runs the resumed session on it, saying so once. The screen still shows the resumed model until you pick one with /model. Turn off if you resume with --model on purpose right after a switched turn and want that model kept.",
       "default": true
     }
   }

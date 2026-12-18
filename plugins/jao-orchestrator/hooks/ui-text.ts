@@ -234,3 +234,13 @@ export function mainLoopText(change: { model?: string; effort?: string }, locale
   if (change.effort) parts.push(ko ? `추론 ${change.effort}` : `effort ${change.effort}`)
   return ko ? `JAO · 이번 턴 ${parts.join(', ')} 로 조정` : `JAO · this turn: ${parts.join(', ')}`
 }
+
+/**
+ * D-025: said once when a resumed session came back on the last turn's model and the router runs it on the session's own.
+ * The engine still shows the resumed model, hence the pointer to /model.
+ */
+export function restoredModelText(resumed: string, base: string, locale: Locale): string {
+  return locale === 'ko'
+    ? `JAO · 이어 연 세션이 직전 턴의 ${resumed} 로 시작되어, 원래 모델 ${base} 로 실행합니다 (/model 로 다시 고르면 화면 표시도 돌아옵니다)`
+    : `JAO · this resumed session started on the last turn's ${resumed}; running it on its own model ${base} (pick it again with /model to fix what the screen shows)`
+}

@@ -119,6 +119,8 @@ export interface Policy {
     delegateEffort: Effort
     /** D-013 option (§5 10a): with routeModel on, switch the main model only to a tier below the current one and never on a deep turn. */
     modelSwitchGuard?: boolean
+    /** D-025 option (§5 10a): with the guard on, a decided tier above the main's raises this turn to that tier's model. Off: the guard never raises. */
+    modelSwitchUp?: boolean
     /** D-015 option (§5 10b): an undecided turn keeps the previous turn's lower model instead of returning to the main's, when depth is shallow. */
     stickyModel?: boolean
     /** §5 10b: keep the lower model only while answers.depth < this (default 1.0). */
