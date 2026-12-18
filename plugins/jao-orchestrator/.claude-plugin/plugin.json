@@ -6,7 +6,7 @@
     "name": "Jev-Agent-auto-orchestration contributors"
   },
   "homepage": "https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "types": "./types/index.d.ts",
   "keywords": [
     "mod",

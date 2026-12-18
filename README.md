@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/version-0.12.1-059669" alt="version 0.12.1" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
-  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-64748b" alt="license PolyForm Noncommercial 1.0.0" />
+  <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
 </p>
 
 > **구독형 Claude의 토큰은 아끼고 메인 대화의 컨텍스트는 깔끔하게 유지할 수 없을까요?**
@@ -416,4 +416,4 @@ docs/assets/                  README 도식(라이트·다크 SVG)
 
 ## 라이선스
 
-[PolyForm Noncommercial 1.0.0](LICENSE). 개인·학습·연구·비영리 조직의 사용과 수정·재배포는 자유이고, **상업적 사용은 허용하지 않습니다**. 상업적 이용은 저작권자와 별도 계약이 필요합니다. 재배포 시 LICENSE 의 Required Notice 줄을 함께 전달해야 합니다. 분류 백엔드 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) 는 TypeSafe AI 의 서비스입니다. 이 프로젝트는 [claude-code-templates 의 jev-model-router](https://www.aitmpl.com/component/mods/productivity/jev-model-router) 에서 fail-open·비대칭 임계값 원칙을 이어받았고, 메인 모델 전환은 측정을 거쳐 "내려갈 때만, 가드와 함께" 열었습니다.
+[MIT](LICENSE). 사용·수정·재배포·상업적 이용이 모두 자유이며, 재배포 시 저작권 고지와 라이선스 문구를 함께 전달해야 합니다. 분류 백엔드 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) 는 TypeSafe AI 의 서비스입니다. 이 프로젝트는 [claude-code-templates 의 jev-model-router](https://www.aitmpl.com/component/mods/productivity/jev-model-router) 에서 fail-open·비대칭 임계값 원칙을 이어받았고, 메인 모델 전환은 측정을 거쳐 "내려갈 때만, 가드와 함께" 열었습니다.
