@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.12.3-059669" alt="version 0.12.3" />
+  <img src="https://img.shields.io/badge/version-0.12.4-059669" alt="version 0.12.4" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
   <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
@@ -392,7 +392,7 @@ spec/                         표준 (하네스 독립)
   intents.ko.json / .en.json  Jev 질문 세트: 분류의 정의 (한국어 기본, 어미 단서 포함 · 영어 세트 동일 구조)
   routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.5.0)
   vectors.json                준수 벡터 50개: 어떤 구현이든 통과해야 함
-plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.12.3)
+plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.12.4)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
