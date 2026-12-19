@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -229,7 +229,7 @@
     "timeoutMs": {
       "type": "number",
       "title": "Latency budget (ms)",
-      "description": "How long to wait for a classification before letting the request through unchanged",
+      "description": "How long to wait for a classification before letting the request through unchanged (kept between 100 and 9000)",
       "default": 1200
     },
     "logDecisions": {

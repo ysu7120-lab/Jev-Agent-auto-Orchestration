@@ -33,6 +33,8 @@ export interface GeneratedFile {
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
 /** Names the System One response uses for its own fields. */
 const RESERVED = new Set(['confidence', 'probabilities', 'usage', 'model'])
+/** Names Object.prototype already has: a field or question called one of them reads or writes an inherited member. */
+const PROTOTYPE_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype))
 const INPUT_TYPE = /^(string|number|boolean)\??$/
 const PATH = /^\/[A-Za-z0-9._~\/-]{0,100}$/
 const MAX_ROUTES = 20
@@ -100,7 +102,7 @@ export function validateServiceSpec(spec: unknown): string[] {
     else {
       for (const [field, decl] of Object.entries(input)) {
         inputFields.add(field)
-        if (!NAME.test(field)) errors.push(`${at}.input: "${field}" is not a valid field name`)
+        if (!NAME.test(field) || PROTOTYPE_NAMES.has(field)) errors.push(`${at}.input: "${field}" is not a valid field name`)
         if (typeof decl !== 'string' || !INPUT_TYPE.test(decl)) errors.push(`${at}.input.${field} must be string|number|boolean, optionally with "?"`)
       }
     }
@@ -117,7 +119,7 @@ export function validateServiceSpec(spec: unknown): string[] {
       if (entries.length > MAX_QUESTIONS) errors.push(`${at}: more than ${MAX_QUESTIONS} questions`)
       for (const [name, q] of entries) {
         const qa = `${at}.questions.${name}`
-        if (!NAME.test(name)) errors.push(`${qa}: question names are letters, digits, _ (max 40)`)
+        if (!NAME.test(name) || PROTOTYPE_NAMES.has(name)) errors.push(`${qa}: question names are letters, digits, _ (max 40), and not a name Object has (constructor, toString, __proto__ …)`)
         else if (RESERVED.has(name)) errors.push(`${qa}: "${name}" is reserved by the System One response`)
         if (!isObj(q)) {
           errors.push(`${qa} must be an object`)

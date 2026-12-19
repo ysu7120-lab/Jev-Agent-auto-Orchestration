@@ -125,7 +125,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.12.2'
+const PLUGIN_VERSION = '0.12.3'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -272,8 +272,8 @@ interface State {
 function readConfig(options: Record<string, unknown>): Config {
   const text = (key: string, fallback: string) =>
     typeof options[key] === 'string' && options[key] ? (options[key] as string) : fallback
-  const number = (key: string, fallback: number) =>
-    typeof options[key] === 'number' ? (options[key] as number) : fallback
+  const number = (key: string, fallback: number, min = -Infinity, max = Infinity) =>
+    typeof options[key] === 'number' && Number.isFinite(options[key]) ? Math.min(max, Math.max(min, options[key] as number)) : fallback
   const flag = (key: string, fallback: boolean) =>
     typeof options[key] === 'boolean' ? (options[key] as boolean) : fallback
 
@@ -300,7 +300,7 @@ function readConfig(options: Record<string, unknown>): Config {
     apexEnabled: flag('apexEnabled', DEFAULT_POLICY.apexEnabled),
     thresholds: {
       ...DEFAULT_POLICY.thresholds,
-      minKindConfidence: number('minKindConfidence', DEFAULT_POLICY.thresholds.minKindConfidence),
+      minKindConfidence: number('minKindConfidence', DEFAULT_POLICY.thresholds.minKindConfidence, 0, 1),
     },
     main: {
       ...DEFAULT_POLICY.main,
@@ -313,7 +313,7 @@ function readConfig(options: Record<string, unknown>): Config {
       // D-025 option (§5 10a): a decided tier above the main's raises this turn to that tier's model
       modelSwitchUp: flag('routeMainModelUp', DEFAULT_POLICY.main.modelSwitchUp ?? false),
       stickyModel: flag('stickyMainModel', DEFAULT_POLICY.main.stickyModel ?? false),
-      stickyMaxDepth: number('stickyMaxDepth', DEFAULT_POLICY.main.stickyMaxDepth ?? 1.0),
+      stickyMaxDepth: number('stickyMaxDepth', DEFAULT_POLICY.main.stickyMaxDepth ?? 1.0, 0),
     },
     // D-011 options, all off by default: see docs/DECISIONS.md
     handback: { ...DEFAULT_POLICY.handback, relayVerbatim: flag('relayHandback', DEFAULT_POLICY.handback.relayVerbatim ?? false) },
@@ -334,7 +334,8 @@ function readConfig(options: Record<string, unknown>): Config {
     apiKey,
     url: endpoint(text('typesafeBaseUrl', DEFAULT_BASE_URL)),
     jevModel: text('typesafeModel', DEFAULT_MODEL),
-    timeoutMs: number('timeoutMs', 1200),
+    // 100 ms..9 s: below, every call fails; above, the engine's 10 s hook budget cuts the turn first
+    timeoutMs: number('timeoutMs', 1200, 100, 9000),
     classifySamples: Math.min(5, Math.max(1, Math.floor(number('classifySamples', 3)))),
     locale,
     intents,
@@ -503,8 +504,8 @@ async function classify(
     try {
       const body = requestBody(config.intents, config.jevModel, request, recent, offer)
       // §3.1 self-consistency: `classifySamples` calls in parallel, the answers
-      // averaged. A sample that errors is dropped; only a turn with no answer at
-      // all counts against the breaker. One shared timeout covers them all.
+      // averaged. A sample that errors or is late is dropped; only a turn with no
+      // answer at all counts against the breaker. One shared timeout covers them all.
       const sample = async (): Promise<Answers> => {
         const response = await $.http.fetch(config.url, { method: 'POST', headers: requestHeaders(config.apiKey), body })
         if (!response.ok) throw new Error(`jev responded ${response.status}`)
@@ -512,15 +513,18 @@ async function classify(
         if (!answers) throw new Error('jev answered in an unexpected shape')
         return answers
       }
-      const settled = await Promise.race([
-        Promise.allSettled(Array.from({ length: config.classifySamples }, sample)),
-        $.clock.sleep(config.timeoutMs),
-      ])
-      if (!settled) return fail(`classification passed ${config.timeoutMs}ms`)
-      const answers = settled.filter((r): r is PromiseFulfilledResult<Answers> => r.status === 'fulfilled').map((r) => r.value)
+      // The samples that answered inside the budget are used; one slow sample
+      // does not throw the others away (three parallel calls are as slow as the slowest).
+      const got: Answers[] = []
+      const errors: unknown[] = []
+      const all = Promise.all(
+        Array.from({ length: config.classifySamples }, () => sample().then((a) => void got.push(a), (error) => void errors.push(error))),
+      ).then(() => true as const)
+      const finished = await Promise.race([all, $.clock.sleep(config.timeoutMs)])
+      const answers = [...got]
       if (answers.length === 0) {
-        const first = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-        const reason = first?.reason
+        if (!finished) return fail(`classification passed ${config.timeoutMs}ms`)
+        const reason = errors[0]
         return fail(reason instanceof Error ? reason.message : String(reason ?? 'jev gave no answer'))
       }
       state.breaker.succeeded()
@@ -739,16 +743,37 @@ async function appendLedger($: EngineInterface, config: Config, state: State, ro
   const file = await ledgerFile($, config, state)
   if (!file) return
   try {
-    let existing = ''
-    try {
-      if (await $.fs.exists(file)) existing = await $.fs.read(file)
-    } catch {
-      existing = ''
+    // A file that exists but cannot be read (over 4 MiB, or another session is writing it) is
+    // left alone: writing over it would replace every row with this one. The write is
+    // conditional on the version read, so a row another session added meanwhile is read again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let version: number | undefined
+      let existing = ''
+      if (await $.fs.exists(file)) {
+        try {
+          version = (await $.fs.stat(file)).version
+        } catch {
+          version = undefined
+        }
+        try {
+          existing = await $.fs.read(file)
+        } catch {
+          return
+        }
+      } else {
+        version = 0
+      }
+      const lines = existing ? existing.split('\n').filter((l) => l.trim()) : []
+      lines.push(JSON.stringify(row))
+      const kept = lines.length > LEDGER_MAX_LINES ? lines.slice(lines.length - LEDGER_MAX_LINES) : lines
+      const text = kept.join('\n') + '\n'
+      if (version === undefined) {
+        await $.fs.write(file, text)
+        return
+      }
+      const done = await $.fs.write(file, text, { ifVersion: version })
+      if (done?.isSet !== false) return
     }
-    const lines = existing ? existing.split('\n').filter((l) => l.trim()) : []
-    lines.push(JSON.stringify(row))
-    const kept = lines.length > LEDGER_MAX_LINES ? lines.slice(lines.length - LEDGER_MAX_LINES) : lines
-    await $.fs.write(file, kept.join('\n') + '\n')
   } catch (error) {
     if (config.logDecisions) $.ui.log(`${TAG} ledger write failed (${String(error)}); stats off for this session`)
     state.ledgerFile = null
@@ -1190,6 +1215,17 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     await announce($, config, state)
     if (!(await isEnabled($, config, state))) return next(e)
+    // A prompt a hook beneath (or a UserPromptSubmit settings hook) drops starts no turn, so nothing
+    // would take what was put for it and the next prompt's decision would be lost with it.
+    const enter = async (ev: typeof e) => {
+      const out = await next(ev)
+      if (out && 'drop' in out) {
+        pending.cancel()
+        state.continuation = false
+        state.lastAnswers = null
+      }
+      return out
+    }
     // A delivery is not a request (D-017): a background task's notification,
     // an observer's report, or any prompt the person did not type (`isMeta`:
     // a subagent's report arrives that way in `claude -p`). Classifying it
@@ -1201,7 +1237,7 @@ export const register: Register = (on, options) => {
       state.lastAnswers = null
       state.continuation = true
       pending.put(null)
-      return next(e)
+      return enter(e)
     }
     // A request typed while a turn is running joins that turn: it cannot start
     // one, so no turn.step would ever take() what we put for it. The stale entry
@@ -1216,7 +1252,7 @@ export const register: Register = (on, options) => {
     if (e.command || !request.trim() || bareCommand(request)) {
       state.lastAnswers = null
       pending.put(null)
-      return next(e)
+      return enter(e)
     }
     // D-024: a session another session opened starts with that session's brief,
     // which nobody typed here. The launcher chose this session's model and what
@@ -1234,7 +1270,7 @@ export const register: Register = (on, options) => {
           : ko ? 'JAO · 다른 세션이 연 세션 — 첫 지시는 분류하지 않습니다' : 'JAO · opened by another session — its brief is not classified'
         say($, config, plain, `launcher brief: not classified; main model and effort kept as launched${config.keepLaunchedModel ? '' : ' for this turn only (keepLaunchedModel off)'}`)
       }
-      return next(e)
+      return enter(e)
     }
 
     const startedAt = await $.clock.now()
@@ -1296,13 +1332,15 @@ export const register: Register = (on, options) => {
         answers, samples: answers ? state.lastSamples : undefined,
       }))
     }
-    if (!decision) return next(e)
-    return next(hint ? { ...e, context: [...(e.context ?? []), hint] } : e)
+    if (!decision) return enter(e)
+    return enter(hint ? { ...e, context: [...(e.context ?? []), hint] } : e)
   })
 
   // --- the main loop's effort for the turn ---------------------------------
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
+    // `mode: off` and a child session the router stands down in: nothing is read, written or changed.
+    if (config.mode === 'off' || (await standsDown($, config, state))) return yield* next(e)
 
     // Every request after the first reuses what the turn settled on, so the
     // effort does not change under the turn's own tool loop.
@@ -1310,10 +1348,18 @@ export const register: Register = (on, options) => {
       return yield* next(state.applied ? { ...e, ...state.applied } : e)
     }
 
-    const decision = pending.take()
-    const continuation = state.continuation
+    // `/jao off` and shadow mode route nothing: no decision, no continued or kept lower model. What is
+    // left for them is D-025 alone, a resumed session getting its own model back (the engine's ratchet
+    // is not something the person switched off).
+    const taken = pending.take()
+    const routing = active && (await isEnabled($, config, state))
+    const decision = routing ? taken : null
+    const continuation = routing && state.continuation
     state.continuation = false
-    if (state.appliedTurnId !== e.turnId) state.lastOffer = null
+    if (state.appliedTurnId !== e.turnId) {
+      state.lastOffer = null
+      state.subagentCache.clear() // a call that never spawned must not set a later turn's model
+    }
     state.appliedTurnId = e.turnId
     state.applied = null
     state.turnDecision = decision
@@ -1323,7 +1369,7 @@ export const register: Register = (on, options) => {
       state.agentNotes.delete(oldest)
     }
     const routes = config.policy.main.routeModel
-    const sticky = routes && config.policy.main.stickyModel === true
+    const sticky = routing && routes && config.policy.main.stickyModel === true
     // D-024: in a session another session opened, the launcher's model and effort stand for every turn.
     if (config.keepLaunchedModel && (await readLaunched($, state))) {
       if (e.model) state.mainModel = e.model
@@ -1411,9 +1457,12 @@ export const register: Register = (on, options) => {
   // leaves it out runs at the roster agent's own default.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     if (e.tool !== 'Agent' || !config.routeSubagents || !active) return next(e)
-    if (e.subagent_type === 'fork') return next(e)
+    // The decision is the main loop's, for the agent it named: a call from inside a subagent, or
+    // for another roster agent, runs on that agent's own definition.
+    if (e.agentId || e.subagent_type === 'fork') return next(e)
     const turn = state.turnDecision
     if (!isRoster(config, e.subagent_type ?? '') || !turn || !turn.role || turn.advisory) return next(e)
+    if (turn.agent !== e.subagent_type) return next(e)
     if (!(await isEnabled($, config, state))) return next(e)
     // With enforceRoster off, a model the main model chose is kept.
     const model = config.enforceRoster || !e.model ? turn.model : e.model
@@ -1520,7 +1569,7 @@ export const register: Register = (on, options) => {
   // agent(), another plugin's $.agent.spawn), are left as they are. A fork
   // inherits its parent's model; a resume keeps the one it started on.
   on('agent.spawn', async ($, e, next) => {
-    if (!config.routeSubagents || !active || e.fork || e.resume) return next(e)
+    if (!config.routeSubagents || !active || e.fork || e.resume || e.parentAgentId) return next(e)
     const model = state.subagentCache.get(e.prompt)
     if (model === undefined || !isRoster(config, e.subagentType)) return next(e)
     state.subagentCache.delete(e.prompt)

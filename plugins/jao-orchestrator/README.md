@@ -27,7 +27,7 @@
 | `shadow` | Classifies, logs and records every decision, changes nothing (measure before trusting) |
 | `off` | Does nothing |
 
-**Safeguards:** after `breakerLimit` consecutive classifier failures the router stops calling it for the session (`/jao on` resets); at most `maxSubagentRoutesPerTurn` non-roster Agent calls are reclassified per turn; a resumed agent keeps its model.
+**Safeguards:** after `breakerLimit` consecutive classifier failures the router stops calling it for the session (`/jao on` resets); only roster agents are routed, and a resumed agent keeps its model.
 
 **Roster agents** (the policy's `roles` map defines the set; `roleWhen` picks a role)
 

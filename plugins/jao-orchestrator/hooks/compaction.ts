@@ -33,6 +33,7 @@
  */
 import { estimateTokens, noulOf, packByCost } from './jev-ask'
 import type { WireAnswers, WireQuestion } from './jev-ask'
+import { stripReminders } from './policy'
 
 export interface ToolUseLike {
   tool_use_id: string
@@ -148,6 +149,21 @@ const STATE_CONTEXT: Record<'ko' | 'en', string> = {
 
 // --- indexing ---------------------------------------------------------------
 
+/** What the engine writes in the user role that nobody typed: a notification, a command's echo, a skill's body, an interruption note. */
+const INJECTED = /^(<task-notification[\s>]|<local-command|<command-(?:name|message|args)|<system-reminder|Base directory for this skill:|\[Request interrupted)/
+
+/** A message the person typed: the user role, text of their own (the app's reminder blocks in front of it do not count), and not a tool-result carrier. */
+export function isTypedMessage(m: CompactMessage): boolean {
+  if (m.role !== 'user' || (m.toolResults && m.toolResults.length > 0)) return false
+  const t = stripReminders(m.text ?? '').trimStart()
+  return t !== '' && !INJECTED.test(t)
+}
+
+/** The typed text of such a message, without the app's reminder blocks. */
+export function typedText(m: CompactMessage): string {
+  return stripReminders(m.text ?? '').trim()
+}
+
 function jsonOf(value: unknown): string {
   try {
     return JSON.stringify(value) ?? ''
@@ -220,7 +236,7 @@ const STAGES: readonly Stage[] = [
 ]
 
 function goalOf(messages: readonly CompactMessage[], count: number): string {
-  const prompts = messages.filter((m) => m.role === 'user' && m.text.trim() && !(m.toolResults && m.toolResults.length > 0)).map((m) => m.text.trim())
+  const prompts = messages.filter(isTypedMessage).map(typedText)
   return prompts.slice(-Math.max(1, count)).map((t) => cut(t, 600)).join('\n---\n')
 }
 
@@ -355,7 +371,7 @@ export function detachKept<T extends CompactMessage>(messages: readonly T[], atR
     tail = 0
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const m = messages[i]
-      if (m && m.role === 'user' && m.text.trim() && !(m.toolResults && m.toolResults.length > 0)) {
+      if (m && isTypedMessage(m)) {
         tail = i
         break
       }
@@ -435,9 +451,12 @@ export function applyVerdicts<T extends CompactMessage>(messages: readonly T[], 
 /** A rough size of the transcript in tokens: text, call inputs and results, nothing the engine adds around them. */
 export function sizeOf(messages: readonly CompactMessage[]): number {
   let total = 0
+  // The engine carries a call's output twice: on the call (`text`) and in its result message. Counted once.
+  const answered = new Set<string>()
+  for (const m of messages) for (const r of m.toolResults ?? []) answered.add(r.tool_use_id)
   for (const m of messages) {
     total += estimateTokens(m.text ?? '')
-    for (const u of m.toolUses ?? []) total += estimateTokens(jsonOf(u.input)) + estimateTokens(typeof u.text === 'string' ? u.text : '')
+    for (const u of m.toolUses ?? []) total += estimateTokens(jsonOf(u.input)) + (answered.has(u.tool_use_id) ? 0 : estimateTokens(typeof u.text === 'string' ? u.text : ''))
     for (const r of m.toolResults ?? []) total += estimateTokens(r.text ?? '')
   }
   return total

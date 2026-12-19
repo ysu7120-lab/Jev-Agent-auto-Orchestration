@@ -843,6 +843,25 @@ export const VECTORS: readonly Vector[] = [
     }
   },
   {
+    "id": "main-effort-unknown-current-unchanged",
+    "answers": {
+      "kind": "chat",
+      "kindConf": 0.99,
+      "depth": 0.0,
+      "depthConf": 0.9,
+      "heavy": 0.02,
+      "risky": 0.05,
+      "prose": 0.1,
+      "continuity": 0.9
+    },
+    "current": {},
+    "expect": {
+      "placement": "inline",
+      "effort": "low",
+      "mainEffort": null
+    }
+  },
+  {
     "id": "no-recent-skips-continuity",
     "answers": {
       "kind": "research",

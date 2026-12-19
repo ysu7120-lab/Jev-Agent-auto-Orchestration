@@ -36,7 +36,7 @@
  */
 import { estimateTokens, noulOf, packByCost } from './jev-ask'
 import type { WireAnswers, WireQuestion } from './jev-ask'
-import { sizeOf } from './compaction'
+import { isTypedMessage, sizeOf, typedText } from './compaction'
 import type { CompactMessage, ToolResultLike, ToolUseLike } from './compaction'
 
 export interface TopicOptions {
@@ -90,7 +90,7 @@ const TOOL_LINES = 8
 
 /** A message the person typed: the user role, with text, and not a tool-result carrier. */
 export function isTypedPrompt(m: CompactMessage): boolean {
-  return m.role === 'user' && (m.text ?? '').trim() !== '' && !(m.toolResults && m.toolResults.length > 0)
+  return isTypedMessage(m)
 }
 
 function cut(text: string, max: number): string {
@@ -139,7 +139,8 @@ export function segmentsOf(messages: readonly CompactMessage[], opts: TopicOptio
     else if (b.end > recentFrom) pinned = 'recent'
     else if (inFlight) pinned = 'in-flight'
     else if (slice.length <= 1) pinned = 'nothing-to-drop'
-    const userText = b.userIndex >= 0 ? (messages[b.userIndex]?.text ?? '') : ''
+    const userMessage = b.userIndex >= 0 ? messages[b.userIndex] : undefined
+    const userText = userMessage ? typedText(userMessage) : ''
     return {
       id: `s${index + 1}`,
       start: b.start,
@@ -191,7 +192,7 @@ const DETAILS: readonly Detail[] = [
 ]
 
 function goalOf(messages: readonly CompactMessage[], extra: string | undefined, opts: TopicOptions): string {
-  const prompts = messages.filter(isTypedPrompt).map((m) => cut(m.text, 600))
+  const prompts = messages.filter(isTypedPrompt).map((m) => cut(typedText(m), 600))
   const goal = prompts.slice(-Math.max(1, opts.goalPrompts)).join('\n---\n')
   return extra && extra.trim() ? `${goal}\n---\n${opts.locale === 'ko' ? '사용자 지시' : 'instruction'}: ${cut(extra, 400)}` : goal
 }
@@ -282,6 +283,11 @@ function useBlock(use: ToolUseLike): string {
 
 /** The removed messages, whole, as markdown; cut at `archiveMaxChars` with a note. */
 export function archiveText(messages: readonly CompactMessage[], segment: Segment, opts: Pick<TopicOptions, 'archiveMaxChars' | 'locale'>): string {
+  return buildArchive(messages, segment, opts).text
+}
+
+/** `archiveText` and how many messages the size limit left out of it: a segment with any is not dropped (its original would be nowhere). */
+export function buildArchive(messages: readonly CompactMessage[], segment: Segment, opts: Pick<TopicOptions, 'archiveMaxChars' | 'locale'>): { text: string; omitted: number } {
   const head = opts.locale === 'ko' ? `# JAO 주제 압축 — 구간 ${segment.id}\n\n요청: ${cut(segment.userText, 200)}\n\n` : `# JAO topic compaction — segment ${segment.id}\n\nRequest: ${cut(segment.userText, 200)}\n\n`
   const parts: string[] = [head]
   let size = head.length
@@ -301,7 +307,7 @@ export function archiveText(messages: readonly CompactMessage[], segment: Segmen
     size += block.length
   }
   if (omitted > 0) parts.push(opts.locale === 'ko' ? `\n(… 크기 한도로 메시지 ${omitted}개는 이 파일에도 담지 못했습니다)\n` : `\n(… ${omitted} messages did not fit this file's size limit)\n`)
-  return parts.join('')
+  return { text: parts.join(''), omitted }
 }
 
 /** The transcript with each dropped segment's assistant side replaced by one stub; the person's prompt and everything else are the same objects. */
@@ -386,7 +392,13 @@ export async function topicPrune<T extends CompactMessage>(
       else wantDrop.push(s)
     }
   }
-  const saved = await Promise.all(wantDrop.map(async (s) => ({ s, path: await archive(s, archiveText(messages, s, opts)) })))
+  const saved = await Promise.all(wantDrop.map(async (s) => {
+    const built = buildArchive(messages, s, opts)
+    const path = await archive(s, built.text)
+    // Archiving on ('' means it is off) and the file could not hold every message: the segment stays,
+    // like one whose file could not be written. The partial file says what it lacks.
+    return { s, path: path !== '' && built.omitted > 0 ? null : path }
+  }))
   const dropped = new Map<string, string | null>()
   let archiveFailed = 0
   for (const { s, path } of saved) {

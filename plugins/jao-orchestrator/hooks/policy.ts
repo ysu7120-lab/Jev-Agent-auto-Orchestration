@@ -238,8 +238,11 @@ export function mainEffortFor(
 
   const currentRank = effortRank(current.mainEffort, policy.effortOrder)
   const wantedRank = policy.effortOrder.indexOf(wanted)
-  if (currentRank !== null && wantedRank === currentRank) return null
-  const isDowngrade = currentRank !== null && wantedRank < currentRank
+  // §5 step 10: a current effort that is not a level of this ladder (absent, or a name it does not
+  // know) cannot be compared, so the turn's effort is left as the engine set it.
+  if (currentRank === null) return null
+  if (wantedRank === currentRank) return null
+  const isDowngrade = wantedRank < currentRank
   if (confidence === null) return isDowngrade ? null : wanted
   const bar = isDowngrade ? policy.thresholds.minDowngradeConfidence : policy.thresholds.minUpgradeConfidence
   return confidence >= bar ? wanted : null
@@ -730,6 +733,8 @@ export function joinsRunningTurn(e: { turnId?: string | null }): boolean {
 export function pendingDecisions(): {
   put(decision: Decision | null): void
   take(): Decision | null
+  /** Takes back the last `put` of a prompt that never entered (dropped below): no turn will take it. */
+  cancel(): void
 } {
   let held: Decision | null = null
   let waiting = 0
@@ -737,6 +742,10 @@ export function pendingDecisions(): {
     put(decision) {
       waiting += 1
       held = waiting === 1 ? decision : null
+    },
+    cancel() {
+      waiting = Math.max(0, waiting - 1)
+      held = null
     },
     take() {
       const decision = waiting === 1 ? held : null

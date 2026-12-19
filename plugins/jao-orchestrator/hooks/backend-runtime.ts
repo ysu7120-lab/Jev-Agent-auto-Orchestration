@@ -104,7 +104,8 @@ export function checkInput(route, body) {
   for (const [field, decl] of Object.entries(route.input)) {
     const optional = decl.endsWith('?')
     const type = optional ? decl.slice(0, -1) : decl
-    const v = body[field]
+    // an own property only: a field named like one of Object.prototype's must not read the inherited value
+    const v = Object.hasOwn(body, field) ? body[field] : undefined
     if (v === undefined || v === null) {
       if (!optional) return 'missing field: ' + field
       continue
@@ -124,12 +125,16 @@ function send(res, status, payload) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0
+    let tooLarge = false
     const chunks = []
     req.on('data', (c) => {
+      if (tooLarge) return
       size += c.length
       if (size > MAX_BODY_BYTES) {
+        // Answer 413 and let the rest of the body drain: destroying the socket now would hand the client a reset instead.
+        tooLarge = true
+        chunks.length = 0
         reject(Object.assign(new Error('body too large'), { status: 413 }))
-        req.destroy()
         return
       }
       chunks.push(c)
@@ -143,7 +148,13 @@ export function createService(spec, { env = process.env, fetch: fetchImpl = glob
   const routes = new Map()
   for (const r of spec.routes) routes.set((r.method || 'POST') + ' ' + r.path, r)
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', 'http://localhost')
+    // A request target that is not a URL ("//") answers 400; thrown here it would be an unhandled rejection and end the process.
+    let url
+    try {
+      url = new URL(req.url || '/', 'http://localhost')
+    } catch {
+      return send(res, 400, { error: 'bad request target' })
+    }
     if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true, service: spec.name })
     const route = routes.get(req.method + ' ' + url.pathname)
     if (!route) {
@@ -159,6 +170,7 @@ export function createService(spec, { env = process.env, fetch: fetchImpl = glob
         return send(res, 400, { error: 'body is not valid JSON' })
       }
     } catch (error) {
+      if (error.status === 413) res.setHeader('connection', 'close')
       return send(res, error.status || 400, { error: String(error.message || error) })
     }
     const problem = checkInput(route, input)
@@ -198,11 +210,12 @@ const spec = loadSpec()
 for (const route of spec.routes) {
   ;(route.examples || []).forEach((ex, i) => {
     const label = (route.method || 'POST') + ' ' + route.path + ' example ' + (i + 1)
+    const fakeAnswers = async (names) => Object.fromEntries(names.filter((n) => n in ex.answers).map((n) => [n, ex.answers[n]]))
     test(label + ' decides', async () => {
       let requests = 0
       const out = await decideRoute(route, async (names) => {
         requests += 1
-        return Object.fromEntries(names.filter((n) => n in ex.answers).map((n) => [n, ex.answers[n]]))
+        return fakeAnswers(names)
       })
       assert.deepEqual(out.body, ex.expect)
       if (ex.requests !== undefined) assert.equal(requests, ex.requests, 'Jev requests')
@@ -219,7 +232,8 @@ for (const route of spec.routes) {
         try {
           const { port } = server.address()
           const res = await fetch('http://127.0.0.1:' + port + route.path, { method: route.method || 'POST', body: JSON.stringify(ex.input) })
-          assert.equal(res.status, route.examples[i].status || 200)
+          // the status the matched step (or the otherwise) gives, not always 200
+          assert.equal(res.status, (await decideRoute(route, fakeAnswers)).status)
           assert.deepEqual((await res.json()).decision, ex.expect)
         } finally {
           server.close()

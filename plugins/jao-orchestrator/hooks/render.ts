@@ -50,8 +50,8 @@ export interface Spec {
 export const CATALOG: Record<ComponentType, { props: string; description: string }> = {
   Page: { props: '{}', description: 'The root; its children are the blocks in reading order.' },
   Heading: { props: '{ text: string, level: 1..4 }', description: 'A section title.' },
-  Text: { props: '{ text: string }', description: 'A paragraph.' },
-  List: { props: '{ items: string[], ordered: boolean }', description: 'Parallel items with no required order, or a numbered list.' },
+  Text: { props: '{ text: string, quote?: boolean }', description: 'A paragraph, or a quotation (quote).' },
+  List: { props: '{ items: string[], ordered: boolean, start?: number }', description: 'Parallel items with no required order, or a numbered list (from `start`).' },
   Steps: { props: '{ items: string[] }', description: 'Actions to do in order.' },
   Table: { props: '{ headers: string[], rows: string[][] }', description: 'Rows that share the same columns.' },
   KeyValue: { props: '{ pairs: { key: string, value: string }[] }', description: 'Named facts: a label and its value.' },
@@ -73,18 +73,46 @@ export interface Block {
   items?: string[]
   headers?: string[]
   rows?: string[][]
+  /** The number a numbered list begins at, when it is not 1. */
+  start?: number
 }
 
 const UL = /^\s*[-*•]\s+(.*)$/
 const OL = /^\s*\d{1,3}[.)]\s+(.*)$/
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/
-const FENCE = /^\s*(```|~~~)\s*([\w+#.-]*)\s*$/
+// a closing run of # counts only after a space (CommonMark): "Learn C#" keeps its #
+const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/
+const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/
 const HR = /^\s*([-*_])(\s*\1){2,}\s*$/
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 
+/** A cell's pipe is the one that is not escaped (`\|`) and not inside a code span; the escape is read as a literal pipe. */
 function cells(line: string): string[] {
-  const parts = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|')
-  return parts.map((c) => c.trim())
+  const text = line.trim().replace(/^\|/, '')
+  const split = (codeAware: boolean): string[] => {
+    const parts: string[] = []
+    let cur = ''
+    let code = false
+    let closed = false
+    for (let k = 0; k < text.length; k += 1) {
+      const ch = text[k] ?? ''
+      closed = false
+      if (ch === '\\' && text[k + 1] === '|') {
+        cur += '|'
+        k += 1
+      } else if (ch === '`' && codeAware) {
+        code = !code
+        cur += ch
+      } else if (ch === '|' && !code) {
+        parts.push(cur)
+        cur = ''
+        closed = true
+      } else cur += ch
+    }
+    if (code) return split(false) // an unmatched backtick: read the line without code spans
+    if (!closed) parts.push(cur)
+    return parts.map((c) => c.trim())
+  }
+  return split(true)
 }
 
 /** Splits markdown into blocks. Anything it does not recognise stays a paragraph, so no text is ever dropped. */
@@ -104,7 +132,9 @@ export function parseBlocks(markdown: string): Block[] {
     if (fence) {
       const body: string[] = []
       i += 1
-      while (i < lines.length && !L(i).trim().startsWith(fence[1] ?? '```')) {
+      // closed by a line of the same fence character, at least as long as the opening
+      const mark = fence[1] ?? '```'
+      while (i < lines.length && !(L(i).trim().length >= mark.length && [...L(i).trim()].every((c) => c === mark[0]))) {
         body.push(L(i))
         i += 1
       }
@@ -118,7 +148,8 @@ export function parseBlocks(markdown: string): Block[] {
       i += 1
       continue
     }
-    if (HR.test(line) && !UL.test(line)) {
+    // a thematic break wins over a list item: "* * *" and "- - -" are rules, not bullets
+    if (HR.test(line)) {
       blocks.push({ kind: 'hr', text: '' })
       i += 1
       continue
@@ -155,7 +186,8 @@ export function parseBlocks(markdown: string): Block[] {
         else break
         i += 1
       }
-      blocks.push({ kind: list === UL ? 'ulist' : 'olist', text: items.join('\n'), items })
+      const start = list === OL ? Number(/^\s*(\d{1,3})/.exec(line)?.[1] ?? 1) : 1
+      blocks.push({ kind: list === UL ? 'ulist' : 'olist', text: items.join('\n'), items, ...(start !== 1 ? { start } : {}) })
       continue
     }
     const body: string[] = []
@@ -190,13 +222,20 @@ export function pairsOf(lines: readonly string[]): { key: string; value: string 
   return pairs
 }
 
-const INLINE_STEP = /(?:^|\s)\(?(\d{1,2})[.)]\s+/
+const INLINE_STEP = /(?:^|\s)\(?(\d{1,2})[.)]\s+/g
 
-/** Items of an inline sequence ("1) a 2) b 3) c") with at least two items, else null. */
+/**
+ * Items of an inline sequence ("1) a 2) b 3) c"): the markers must count 1, 2, 3 … in order (a
+ * number inside a sentence, "Node 18. …", is not one), there are at least two, and nothing comes
+ * before the first, since a step list has no place for it. Else null.
+ */
 export function inlineSteps(text: string): string[] | null {
-  if (!INLINE_STEP.test(text)) return null
-  const parts = text.split(/(?:^|\s)\(?\d{1,2}[.)]\s+/).map((s) => s.trim()).filter(Boolean)
-  return parts.length >= 2 ? parts : null
+  const marks: { at: number; end: number }[] = []
+  for (const m of text.matchAll(INLINE_STEP)) {
+    if (Number(m[1]) === marks.length + 1) marks.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length })
+  }
+  if (marks.length < 2 || text.slice(0, marks[0]?.at ?? 0).trim() !== '') return null
+  return marks.map((m, k) => text.slice(m.end, marks[k + 1]?.at ?? text.length).trim()).filter(Boolean)
 }
 
 const CALLOUT_MAX_CHARS = 400
@@ -347,9 +386,11 @@ export function buildSpec(blocks: readonly Block[], picks: ReadonlyMap<number, P
     } else if (choice === 'steps') {
       add('Steps', { items: block.kind === 'paragraph' ? (inlineSteps(block.text) ?? [stripInline(block.text)]) : items })
     } else if (choice === 'list') {
-      add('List', { items, ordered: block.kind === 'olist' })
+      add('List', { items, ordered: block.kind === 'olist', ...(block.kind === 'olist' && block.start ? { start: block.start } : {}) })
+    } else if (block.kind === 'quote') {
+      add('Text', { text: block.text, quote: true })
     } else {
-      add('Text', { text: block.kind === 'paragraph' || block.kind === 'quote' ? block.text : items.join('\n') })
+      add('Text', { text: block.kind === 'paragraph' ? block.text : items.join('\n') })
     }
   })
   elements.page = { type: 'Page', props: {}, children: order }
@@ -382,7 +423,7 @@ export function validateSpec(spec: unknown): string[] {
       continue
     }
     const type = el.type as string
-    if (!(type in CATALOG)) {
+    if (!Object.hasOwn(CATALOG, type)) {
       errors.push(`${at}: "${String(type)}" is not in the catalog`)
       continue
     }
@@ -404,10 +445,12 @@ export function validateSpec(spec: unknown): string[] {
         break
       case 'Text':
         text('text')
+        if (props.quote !== undefined && typeof props.quote !== 'boolean') errors.push(`${at}.props.quote must be a boolean`)
         break
       case 'List':
         if (!isStrArray(props.items)) errors.push(`${at}.props.items must be a string array`)
         if (typeof props.ordered !== 'boolean') errors.push(`${at}.props.ordered must be a boolean`)
+        if (props.start !== undefined && !(Number.isInteger(props.start) && (props.start as number) >= 1 && (props.start as number) <= 999)) errors.push(`${at}.props.start must be a whole number 1..999`)
         break
       case 'Steps':
         if (!isStrArray(props.items)) errors.push(`${at}.props.items must be a string array`)
@@ -480,10 +523,10 @@ export function renderMarkdown(spec: Spec, locale: Locale = 'ko'): string {
         out.push(`${'#'.repeat(p.level)} ${p.text}`)
         break
       case 'Text':
-        out.push(p.text)
+        out.push(p.quote ? String(p.text).split('\n').map((l) => `> ${l}`).join('\n') : p.text)
         break
       case 'List':
-        out.push((p.items as string[]).map((t, i) => (p.ordered ? `${i + 1}. ${t}` : `- ${t}`)).join('\n'))
+        out.push((p.items as string[]).map((t, i) => (p.ordered ? `${(p.start ?? 1) + i}. ${t}` : `- ${t}`)).join('\n'))
         break
       case 'Steps':
         out.push((p.items as string[]).map((t, i) => `**${STEP_LABEL[locale](i + 1)}** ${t}`).join('\n\n'))
@@ -497,7 +540,8 @@ export function renderMarkdown(spec: Spec, locale: Locale = 'ko'): string {
         out.push([`| ${KV_HEAD[locale][0]} | ${KV_HEAD[locale][1]} |`, '|---|---|', ...(p.pairs as { key: string; value: string }[]).map((x) => `| ${cell(x.key)} | ${cell(x.value)} |`)].join('\n'))
         break
       case 'Code': {
-        const fence = '```'
+        // longer than any run of backticks in the code, so the code cannot close its own fence
+        const fence = '`'.repeat(Math.max(3, ...(String(p.text).match(/`+/g) ?? []).map((r) => r.length + 1)))
         out.push(`${fence}${p.lang ?? ''}\n${p.text}\n${fence}`)
         break
       }
@@ -541,12 +585,15 @@ export function renderHtml(spec: Spec, locale: Locale = 'ko'): string {
       case 'Heading':
         body.push(`<h${p.level}>${inlineHtml(p.text)}</h${p.level}>`)
         break
-      case 'Text':
-        body.push((p.text as string).split(/\n{2,}/).map((para) => `<p>${inlineHtml(para).replace(/\n/g, '<br>')}</p>`).join('\n'))
+      case 'Text': {
+        const paras = (p.text as string).split(/\n{2,}/).map((para) => `<p>${inlineHtml(para).replace(/\n/g, '<br>')}</p>`).join('\n')
+        body.push(p.quote ? `<blockquote>${paras}</blockquote>` : paras)
         break
+      }
       case 'List': {
         const tag = p.ordered ? 'ol' : 'ul'
-        body.push(`<${tag}>${(p.items as string[]).map((t) => `<li>${inlineHtml(t)}</li>`).join('')}</${tag}>`)
+        const attr = p.ordered && p.start && p.start !== 1 ? ` start="${Number(p.start)}"` : ''
+        body.push(`<${tag}${attr}>${(p.items as string[]).map((t) => `<li>${inlineHtml(t)}</li>`).join('')}</${tag}>`)
         break
       }
       case 'Steps':
