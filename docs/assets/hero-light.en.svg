@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 305" width="860" height="305" role="img" lang="en" aria-labelledby="t">
+<title id="t">JAO — The right model, the right reasoning, the right question. Start with JAO.</title>
+<style>text{font-family:-apple-system,'Segoe UI',sans-serif}</style>
+<rect width="860" height="305" rx="12" fill="#f6f5f2"/>
+<text x="40" y="51" font-size="13" font-weight="600" fill="#76716a" letter-spacing="0.3">JAO  ·  Jev Agent Auto-Orchestration</text>
+<text x="40" y="96" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">The right model, the right reasoning,</text>
+<text x="40" y="136" font-size="32" font-weight="800" fill="#1c1917" letter-spacing="-0.5">the right question. Start with JAO.</text>
+<g font-size="15">
+<text x="40" y="184" fill="#44403c">Find why login returns 500</text><text x="300" y="184" fill="#a8a29e">→</text><text x="330" y="184" fill="#047857">continues in this conversation</text>
+<text x="40" y="210" fill="#44403c">Audit API keys across the folder</text><text x="300" y="210" fill="#a8a29e">→</text><text x="330" y="210" fill="#047857">scout reads, returns a 15-line summary</text>
+<text x="40" y="236" fill="#44403c">Outline next week's presentation</text><text x="300" y="236" fill="#a8a29e">→</text><text x="330" y="236" fill="#047857">proposes a new session</text>
+<text x="40" y="262" fill="#44403c">What should I have for lunch</text><text x="300" y="262" fill="#a8a29e">→</text><text x="330" y="262" fill="#047857">haiku answers right away</text>
+</g>
+</svg>

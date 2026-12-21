@@ -1,7 +1,9 @@
-# JAO — Jev Agent Auto-Orchestration
-
-> **The right model with the right amount of reasoning — and the right question.**
-> JAO splits mixed-topic requests across this conversation, subagents, new sessions and lighter models.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.en.svg" />
+    <img src="docs/assets/hero-light.en.svg" alt="The right model, the right reasoning, the right question. Start with JAO. JAO splits mixed-topic requests across this conversation, subagents, new sessions and lighter models." width="860" />
+  </picture>
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.12.4-059669" alt="version 0.12.4" />
