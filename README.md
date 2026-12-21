@@ -17,6 +17,7 @@
 > 의도 분류 모델 Jev로 질문에 맞는 모델을 자동 결정하고 세션을 분리합니다. 이를 통해 토큰을 아끼고 메인 컨텍스트를 지키는 표준을 정의하고 구현했습니다. 영어·코딩 기준만 있던 기존 Jev 라우팅의 한계를 넘어, 한국어 질문 세트를 분류의 정의로 삼고 한국어로 직접 실측했습니다. 직접 쓰고 줄이고 유지해 보세요.
 
 <p align="center">
+  <a href="README.en.md">English README</a> ·
   <a href="spec/JAO-SPEC.md">표준 문서</a> ·
   <a href="plugins/jao-orchestrator/README.md">플러그인</a> ·
   <a href="docs/MEASUREMENT.md">측정</a> ·
