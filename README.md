@@ -417,4 +417,4 @@ docs/assets/                  README 도식(라이트·다크 SVG)
 
 ## 라이선스
 
-[MIT](LICENSE). 사용·수정·재배포·상업적 이용이 모두 자유이며, 재배포 시 저작권 고지와 라이선스 문구를 함께 전달해야 합니다. 분류 백엔드 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) 는 TypeSafe AI 의 서비스입니다. 이 프로젝트는 [claude-code-templates 의 jev-model-router](https://www.aitmpl.com/component/mods/productivity/jev-model-router) 에서 fail-open·비대칭 임계값 원칙을 이어받았고, 메인 모델 전환은 측정을 거쳐 "내려갈 때만, 가드와 함께" 열었습니다.
+[MIT](LICENSE). 사용·수정·재배포·상업적 이용이 모두 자유이며, 재배포 시 저작권 고지와 라이선스 문구를 함께 전달해야 합니다. 분류 백엔드 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) 는 TypeSafe AI 의 서비스입니다.

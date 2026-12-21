@@ -354,4 +354,4 @@ To change the standard: edit `spec/*.json` → regenerate `generated.ts` with `p
 
 ## License
 
-[MIT](LICENSE). Use, modification, redistribution and commercial use are all free; redistributions must carry the copyright notice and license text. The classification backend [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) is a TypeSafe AI service. This project inherits the fail-open and asymmetric-threshold principles from [jev-model-router in claude-code-templates](https://www.aitmpl.com/component/mods/productivity/jev-model-router); main-model switching was opened only after measurement, as "down only, with a guard".
+[MIT](LICENSE). Use, modification, redistribution and commercial use are all free; redistributions must carry the copyright notice and license text. The classification backend [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) is a TypeSafe AI service.
