@@ -1,0 +1,16 @@
+{
+  "name": "jao-codex",
+  "version": "0.13.0",
+  "description": "JAO for Codex CLI: classifies every request with TypeSafe's Jev and picks the main model and effort per turn, through the `jao-codex` command this plugin sets up.",
+  "author": { "name": "Jev-Agent-auto-orchestration contributors" },
+  "homepage": "https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration",
+  "license": "MIT",
+  "keywords": ["routing", "jev", "model-router", "korean"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "JAO",
+    "shortDescription": "요청마다 메인 모델·effort 를 고르는 jao-codex 명령",
+    "developerName": "ysu7120-lab",
+    "category": "Productivity"
+  }
+}

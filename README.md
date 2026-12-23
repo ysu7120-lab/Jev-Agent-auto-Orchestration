@@ -95,6 +95,38 @@
 
 ---
 
+## 설치와 시작 (Codex CLI)
+
+Codex 사용자는 `codex` 대신 `jao-codex` 로 실행합니다. 화면은 원래 Codex 그대로이고, 요청마다 메인 모델·effort 만 JAO 가 정합니다.
+
+필요한 것: Node.js 22.18 이상, Git, 로그인된 Codex CLI(0.175.0 에서 확인), TypeSafe API 키.
+
+**1. 플러그인 설치** (한 번만)
+
+```powershell
+codex plugin marketplace add ysu7120-lab/Jev-Agent-auto-orchestration
+```
+
+```powershell
+codex plugin add jao-codex@jao
+```
+
+**2. 명령 만들기** (한 번만): `codex` 를 열고 `$jao-setup` 을 입력합니다. 작업 폴더 밖에 쓰므로 Codex 가 승인을 물으면 허용합니다.
+
+**3. API 키 넣기**: `~/.codex/jao/config.json`(Windows 는 `%USERPROFILE%\.codex\jao\config.json`)의 `typesafeApiKey` 에 [console.typesafe.ai](https://console.typesafe.ai) 에서 발급한 키를 넣습니다. 환경 변수 `TYPESAFE_API_KEY` 도 됩니다. 키가 없으면 라우팅 없이 실행됩니다.
+
+**4. 실행**: 새 터미널에서
+
+```powershell
+jao-codex
+```
+
+결정은 대화창에 `JAO: chat → gpt-6-luna / low` 처럼 한 줄로 보입니다. 이어서 하려면 `jao-codex resume` 을 씁니다(Codex 가 종료할 때 안내하는 `--remote` 주소는 다시 쓸 수 없습니다).
+
+알아 둘 것: `codex` 로 직접 실행한 세션, `codex exec`, 데스크톱 앱, IDE 확장에는 적용되지 않습니다. Windows 에서 확인했고 macOS·Linux 는 확인하지 않았습니다. 아래 [측정 성과](#측정-성과)는 Claude Code 에서 잰 것이며 Codex 에서는 재지 않았습니다. 설정·업데이트·제거는 [Codex 플러그인 README](plugins/jao-codex/README.md).
+
+---
+
 ## 왜 필요한가
 
 구독형 Claude(Pro/Max) 사용자 대부분이 **Fable 같은 최상위 모델 하나로 모든 일을 처리** 합니다. 두 가지 손실이 생깁니다.
@@ -398,7 +430,9 @@ plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.13.
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
   skills/jao-protocol/        메인 모델이 따르는 위임·핸드백 프로토콜 (SKILL.md)
+plugins/jao-codex/            Codex CLI 어댑터 플러그인: jao-codex 명령 (core/ 는 판정 코어 복사본)
 tools/sync_intents.py         spec JSON → generated.ts
+tools/sync_codex.mjs          판정 코어 → plugins/jao-codex/core
 docs/COMPARISON.md            jev-model-router 와의 비교
 docs/DECISIONS.md             설계 결정 기록 D-001~D-025 (메인 모델은 턴에 필요한 티어로·가드와 함께)
 docs/MEASUREMENT.md           결과 측정 방향과 경과 (지표 · 기준선 · 3단계 방법 · 측정 v3 결과)

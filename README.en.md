@@ -92,6 +92,38 @@ Settings live under **`options`** in `pluginConfigs` in `~/.claude/settings.json
 
 ---
 
+## Install and get started (Codex CLI)
+
+Codex users run `jao-codex` instead of `codex`. The screen is the ordinary Codex one; JAO only picks the main model and effort for each request.
+
+You need Node.js 22.18 or later, Git, a signed-in Codex CLI (checked on 0.175.0) and a TypeSafe API key.
+
+**1. Install the plugin** (once)
+
+```powershell
+codex plugin marketplace add ysu7120-lab/Jev-Agent-auto-orchestration
+```
+
+```powershell
+codex plugin add jao-codex@jao
+```
+
+**2. Create the command** (once): open `codex` and type `$jao-setup`. It writes outside the workspace, so approve it when Codex asks.
+
+**3. Add the key**: put the key from [console.typesafe.ai](https://console.typesafe.ai) into `typesafeApiKey` in `~/.codex/jao/config.json` (on Windows `%USERPROFILE%\.codex\jao\config.json`), or set `TYPESAFE_API_KEY`. Without a key Codex runs with no routing.
+
+**4. Run**, in a new terminal:
+
+```powershell
+jao-codex
+```
+
+Each decision shows in the transcript as one line such as `JAO: chat → gpt-6-luna / low`. To continue a conversation use `jao-codex resume` (the `--remote` address Codex prints on exit cannot be reused).
+
+Note: JAO does not apply to sessions started with plain `codex`, to `codex exec`, the desktop app or the IDE extension. It was checked on Windows, not on macOS or Linux. The [measured results](#measured-results) below come from Claude Code; nothing was measured on Codex. Messages from JAO are in Korean. Settings, updates and removal: [Codex plugin README](plugins/jao-codex/README.md) (Korean).
+
+---
+
 ## Why it exists
 
 Most Claude subscribers (Pro/Max) **handle everything with a single top-tier model**. That causes two losses.
@@ -336,7 +368,9 @@ plugins/jao-orchestrator/     Claude Code reference implementation (conformance 
   hooks/                      policy.ts (decisions) · jev.ts (API) · jao-orchestrator.tsx (hook) · session.ts (opening sessions) · ui-text.ts (user-facing text) · generated.ts (generated from spec), plus optional-feature modules
   agents/                     scout · worker · expert · writer
   skills/jao-protocol/        Delegation and handback protocol the main model follows (SKILL.md)
+plugins/jao-codex/            Codex CLI adapter plugin: the jao-codex command (core/ is a copy of the decision core)
 tools/sync_intents.py         spec JSON → generated.ts
+tools/sync_codex.mjs          decision core → plugins/jao-codex/core
 docs/COMPARISON.md            Comparison with jev-model-router
 docs/DECISIONS.md             Design decision log D-001 to D-025
 docs/MEASUREMENT.md           Measurement direction and progress (metrics · baselines · three-stage method · v3 results)
