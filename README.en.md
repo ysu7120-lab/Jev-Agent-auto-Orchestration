@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.12.4-059669" alt="version 0.12.4" />
+  <img src="https://img.shields.io/badge/version-0.13.0-059669" alt="version 0.13.0" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
 </p>
@@ -237,7 +237,7 @@ Several model routers already use Jev. Compared with the 23 projects surveyed ([
 | **Context** | Not addressed | Offloaded reading, 15-line summaries, topic-shift detection |
 | **Non-coding work** | Descriptions centered on coding tasks | Eight work types (including reports, translation, research) |
 | **Form** | Often a proxy that takes over `ANTHROPIC_BASE_URL` | A plugin hook; install and go |
-| **Standard** | Only implementations found in the surveyed range | A harness-independent spec plus 50 conformance vectors |
+| **Standard** | Only implementations found in the surveyed range | A harness-independent spec plus 64 conformance vectors |
 
 ---
 
@@ -329,9 +329,9 @@ Not in sessions launched by another session. For the exact cases see [Using JAO 
 spec/                         The standard (harness-independent)
   JAO-SPEC.en.md              English summary of the specification
   intents.en.json             Jev question set: the definition of classification
-  routing-policy.default.json Default routing policy: the definition of decisions (0.5.0)
-  vectors.json                50 conformance vectors: any implementation must pass them
-plugins/jao-orchestrator/     Claude Code reference implementation (conformance level L2, 0.12.4)
+  routing-policy.default.json Default routing policy: the definition of decisions (0.6.0)
+  vectors.json                64 conformance vectors: any implementation must pass them
+plugins/jao-orchestrator/     Claude Code reference implementation (conformance level L2, 0.13.0)
   .claude-plugin/plugin.json  Manifest: options and defaults
   hooks/                      policy.ts (decisions) · jev.ts (API) · jao-orchestrator.tsx (hook) · session.ts (opening sessions) · ui-text.ts (user-facing text) · generated.ts (generated from spec), plus optional-feature modules
   agents/                     scout · worker · expert · writer

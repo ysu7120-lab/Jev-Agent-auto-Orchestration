@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -160,6 +160,25 @@
       "description": "With stickyMainModel on, keep the lower model only while the classifier's depth score (0..3) is under this. 1.0 separates the general-user set's easy turns (median 0.75) from its hard ones (median 1.48): 16 of 18 hard turns go back to the main model, 10 of 38 easy turns go with them.",
       "default": 1
     },
+    "holdLowerMainModel": {
+      "type": "boolean",
+      "title": "Stay on the lower model for moderate turns",
+      "description": "Off by default. After a turn on a lower model, a turn that is neither deep nor risky stays there (at least the balanced tier) instead of returning to your model, which saves writing the context into its cache again. Such turns are then answered by the lower model.",
+      "default": false
+    },
+    "raiseEffortOnlyDeep": {
+      "type": "boolean",
+      "title": "Raise effort only for deep or risky work",
+      "description": "When on, the main loop is raised above the session's effort only for turns judged deep or risky; lowering is unchanged. On 12 hard single-request tasks (2026-12-23) a medium-effort session passed all of them.",
+      "default": true
+    },
+    "proseEffortCap": {
+      "type": "string",
+      "title": "Effort cap on prose analysis and planning",
+      "description": "D-026 option, off by default. high keeps JAO from raising the main loop to xhigh on an analyze or plan turn whose product is prose and whose depth score does not call for it (in practice: plan turns whose depth the classifier was unsure of, which otherwise take the plan default, xhigh). Deep turns (depth 2.5 and up, where root-cause and code investigations score), risky turns and expert work are never capped, and a session already above the cap is not lowered. In the 2026-12-07 measurement such turns gained no quality from the raise, but that task set had no headroom to show a loss either.",
+      "default": "off",
+      "options": ["off", "high"]
+    },
     "routeSubagents": {
       "type": "boolean",
       "title": "Route subagents",
@@ -225,6 +244,12 @@
       "title": "Minimum kind confidence",
       "description": "Below this confidence in the kind of work, the request is left alone. Measured on 93 human-labeled real prompts (2026-12-05): 0.4 decides more turns with 83% of them routed as the true kind would be; 0.3 drops to 78%.",
       "default": 0.5
+    },
+    "minRouteProbability": {
+      "type": "number",
+      "title": "Decide by route when the kind is uncertain",
+      "description": "0 turns it off. When the kind's confidence is below the minimum, still decide if the kinds that lead to the same route together reach this probability. Measured on 179 labeled prompts (2026-12-23) at 0.6: right routes 55% to 64%, wrong routes 1.7% to 2.2%, no extra classifier calls.",
+      "default": 0.6
     },
     "timeoutMs": {
       "type": "number",

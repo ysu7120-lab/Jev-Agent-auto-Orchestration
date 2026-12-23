@@ -1,6 +1,6 @@
 {
   "$comment": "JAO 표준 — Jev(System One) 의도 분류 질문 세트 (한국어). 모든 질문은 한 번의 POST /v1/systemone 요청으로 병렬 평가된다. 옵션 설명은 '주제'가 아니라 '해야 하는 일의 성격'으로 쓴다. 이 파일을 바꾸면 tools/sync_intents.py 로 플러그인 코드를 다시 생성한다.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "locale": "ko",
   "jev_model": "jev-1.14.0",
   "approval_cues": [

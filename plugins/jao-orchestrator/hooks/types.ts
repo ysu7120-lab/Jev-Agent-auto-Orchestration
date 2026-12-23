@@ -62,6 +62,8 @@ export interface KindRule {
 
 export interface Thresholds {
   minKindConfidence: number
+  /** D-027: an uncertain kind is still decided when the kinds sharing one route carry this much probability; null = off. */
+  minRouteProbability?: number | null
   minDepthConfidence: number
   minUpgradeConfidence: number
   minDowngradeConfidence: number
@@ -127,6 +129,12 @@ export interface Policy {
     stickyMaxDepth?: number
     /** §5 10b: never keep a model below this tier on an undecided turn (default balanced). */
     stickyFloorTier?: Tier
+    /** D-026 option (§5 11a): the highest effort for a prose analyze/plan turn the main loop does itself, unless it is deep or risky. Null or absent: no cap. */
+    proseEffortCap?: Effort | null
+    /** D-028: raise the main loop above the session's effort only for deep or risky turns. */
+    raiseOnlyDeep?: boolean
+    /** D-029: after a lower-model turn, keep a turn that is neither deep nor risky on the lower model. */
+    holdLowerModel?: boolean
   }
   roles: Record<string, RoleSpec>
   handback: {
@@ -166,6 +174,10 @@ export interface Decision {
   unknownRole?: string
   /** D-010: the main model was already the top tier, so the work stays inline at a raised effort instead of going to the role. */
   mainIsTop?: boolean
+  /** D-026: the effort before `main.proseEffortCap` lowered it; absent when the cap did nothing. */
+  effortCappedFrom?: Effort
+  /** D-027: set when the route, not the kind, was certain enough; the summed probability of that route. */
+  routeProbability?: number
   tier: Tier
   /** The model alias for `tier` under the policy's tier map. */
   model: string

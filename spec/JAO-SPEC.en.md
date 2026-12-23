@@ -1,4 +1,4 @@
-# JAO Standard v0.5 — Jev Agent Auto-Orchestration (English summary)
+# JAO Standard v0.6 — Jev Agent Auto-Orchestration (English summary)
 
 The normative text is the Korean [JAO-SPEC.md](JAO-SPEC.md); this is a faithful condensed version. The JSON files beside it (`intents.*.json`, `routing-policy.default.json`, `vectors.json`) are language-neutral and normative.
 
@@ -88,7 +88,7 @@ flowchart TD
     S10a --> S11["11 subagent model·effort·agent<br/>role not in roster → no delegation"]
 ```
 
-`floor(x + 0.5)`, not `round`. Raising and lowering need different confidence (asymmetric: a wrong downgrade costs more). A classifier without confidence yields an **advisory** decision: suggest and raise only. Undecided turns (10b) keep the previous lower model when depth < 1.0 (floor balanced); `prevMainModel` is session state.
+`floor(x + 0.5)`, not `round`. Raising and lowering need different confidence (asymmetric: a wrong downgrade costs more). A classifier without confidence yields an **advisory** decision: suggest and raise only. Undecided turns (10b) keep the previous lower model when depth < 1.0 (floor balanced); `prevMainModel` is session state. Step 10 rule (on by default, D-028, `main.raiseOnlyDeep`): the main loop is raised above the session effort only for deep or risky turns, those raised by 9a, or advisory decisions. Step 10c (off by default, D-029, `main.holdLowerModel`): after a lower-model turn, an inline turn that is neither deep nor risky stays on the lower model (floor balanced) instead of returning to the session model. Step 1b (on by default at 0.6, D-027): when the kind is uncertain, take the decision (placement, role, tier, effort, confirm) shared by kinds whose probabilities sum to at least `minRouteProbability`; the kind is the likeliest of them and `kindConf` stays as received. Option 11a (off by default, D-026): an analyze/plan turn the main does itself, whose product is prose, is not raised past `main.proseEffortCap` unless it is deep, risky or raised by 9a.
 
 Default matrix:
 

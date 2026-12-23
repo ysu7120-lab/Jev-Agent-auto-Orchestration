@@ -82,6 +82,37 @@ export function tierOfModel(model: string | null | undefined, policy: Policy): T
 }
 
 /**
+ * §5 1b (D-027 option): the kind is uncertain, but the kinds that lead to the
+ * same route may together carry enough probability to decide it. The route is
+ * placement, role, tier, effort and confirm; the reported kind is the likeliest
+ * one of that route.
+ */
+function decideByRoute(answers: Answers, policy: Policy, current?: Current): Decision | null {
+  const floor = policy.thresholds.minRouteProbability
+  const probabilities = answers.probabilities
+  if (!floor || !probabilities) return null
+  const routes = new Map<string, { total: number; top: number; decision: Decision }>()
+  for (const kind of KINDS) {
+    const p = probabilities[kind] ?? 0
+    if (p <= 0) continue
+    const decision = decide({ ...answers, kind, kindConf: 1 }, policy, current)
+    if (!decision) continue
+    const key = JSON.stringify([decision.placement, decision.role, decision.tier, decision.effort, decision.confirm])
+    const route = routes.get(key)
+    if (!route) routes.set(key, { total: p, top: p, decision })
+    else {
+      route.total += p
+      if (p > route.top) Object.assign(route, { top: p, decision })
+    }
+  }
+  let best: { total: number; decision: Decision } | null = null
+  for (const route of routes.values()) if (!best || route.total > best.total) best = route
+  if (!best || best.total < floor - 1e-9) return null
+  const { decision } = best
+  return { ...decision, kindConf: answers.kindConf, raw: { ...answers, kind: decision.kind }, routeProbability: Math.round(best.total * 10000) / 10000 }
+}
+
+/**
  * JAO-SPEC §5 steps 1-9 and 11. Returns null for "no decision" (fail-open):
  * an unknown kind, or a kind confidence under the policy's floor.
  *
@@ -93,7 +124,7 @@ export function decide(answers: Answers, policy: Policy, current?: Current): Dec
   // 1. no kind, or not sure enough of it → leave the request alone
   if (!isKind(answers.kind)) return null
   const advisory = answers.kindConf === null
-  if (!advisory && (answers.kindConf as number) < policy.thresholds.minKindConfidence) return null
+  if (!advisory && (answers.kindConf as number) < policy.thresholds.minKindConfidence) return decideByRoute(answers, policy, current)
 
   const t = policy.thresholds
   const depth = answers.depth
@@ -192,6 +223,21 @@ export function decide(answers: Answers, policy: Policy, current?: Current): Dec
     if (placement === 'delegate' || placement === 'background') placement = 'inline'
   }
   const agent = role ? (policy.roles[role]?.agent ?? null) : null
+
+  // 11a. D-026 option: work the main loop does itself, whose product is prose and
+  // whose depth is known and not deep, is not raised past `main.proseEffortCap`.
+  // `prose` alone cannot tell a document from a code investigation (both read as
+  // prose), so a deep turn is never capped; nor is a risky one, nor one step 9a raised.
+  const cap = policy.main.proseEffortCap
+  let effortCappedFrom: Effort | undefined
+  if (
+    cap && role === null && (answers.kind === 'analyze' || answers.kind === 'plan') &&
+    flags.prose && depth !== null && !flags.deep && !flags.risky && !mainIsTop &&
+    policy.effortOrder.indexOf(effort) > policy.effortOrder.indexOf(cap)
+  ) {
+    effortCappedFrom = effort
+    effort = cap
+  }
   return {
     kind: answers.kind,
     kindConf: answers.kindConf,
@@ -204,6 +250,7 @@ export function decide(answers: Answers, policy: Policy, current?: Current): Dec
     agent,
     ...(unknownRole ? { unknownRole } : {}),
     ...(mainIsTop ? { mainIsTop: true } : {}),
+    ...(effortCappedFrom ? { effortCappedFrom } : {}),
     tier,
     model: policy.tiers[tier],
     effort,
@@ -222,6 +269,9 @@ export function decide(answers: Answers, policy: Policy, current?: Current): Dec
  * depth confidence, since that is what the level came from. Spending less
  * needs more confidence than spending more, because the two mistakes do not
  * cost the same. A classifier without confidence may only raise.
+ *
+ * A capped effort (step 11a) limits raising only: a main loop already above the
+ * cap is judged against the level before the cap, so the cap never lowers it.
  */
 export function mainEffortFor(
   decision: Decision,
@@ -233,16 +283,23 @@ export function mainEffortFor(
   if (typeof current.mainEffort === 'number') return null
 
   const delegating = decision.placement === 'delegate' || decision.placement === 'background'
-  const wanted: Effort = delegating ? policy.main.delegateEffort : decision.effort
+  let wanted: Effort = delegating ? policy.main.delegateEffort : decision.effort
   const confidence = delegating ? decision.kindConf : decision.depthConf
 
   const currentRank = effortRank(current.mainEffort, policy.effortOrder)
-  const wantedRank = policy.effortOrder.indexOf(wanted)
+  let wantedRank = policy.effortOrder.indexOf(wanted)
   // §5 step 10: a current effort that is not a level of this ladder (absent, or a name it does not
   // know) cannot be compared, so the turn's effort is left as the engine set it.
   if (currentRank === null) return null
+  if (!delegating && decision.effortCappedFrom && currentRank > wantedRank) {
+    wanted = decision.effortCappedFrom
+    wantedRank = policy.effortOrder.indexOf(wanted)
+    if (wantedRank > currentRank) return null
+  }
   if (wantedRank === currentRank) return null
   const isDowngrade = wantedRank < currentRank
+  // D-028 option: the main loop's own work is raised above the session's effort only when it is deep or risky (or 9a raised it).
+  if (!isDowngrade && !delegating && policy.main.raiseOnlyDeep && !decision.advisory && !decision.flags.deep && !decision.flags.risky && !decision.mainIsTop) return null
   if (confidence === null) return isDowngrade ? null : wanted
   const bar = isDowngrade ? policy.thresholds.minDowngradeConfidence : policy.thresholds.minUpgradeConfidence
   return confidence >= bar ? wanted : null
@@ -262,6 +319,27 @@ export function mainEffortFor(
  * any inline turn whose tier differs from the main's switches, up or down.
  */
 export function mainModelFor(decision: Decision, current: Current, policy: Policy): string | null {
+  return switchedMainModel(decision, current, policy) ?? heldMainModel(decision, current, policy)
+}
+
+/**
+ * §5 10c (D-029 option): after a turn on a lower model, a turn that is neither
+ * deep nor risky stays low instead of going back up, which would write the
+ * lower turns into the session model's cache. Floor `main.stickyFloorTier`.
+ */
+function heldMainModel(decision: Decision, current: Current, policy: Policy): string | null {
+  if (!policy.main.routeModel || policy.main.holdLowerModel !== true) return null
+  if (decision.advisory || decision.placement !== 'inline' || decision.mainIsTop || decision.flags.deep || decision.flags.risky) return null
+  const order = policy.tierOrder
+  const base = tierOfModel(current.mainModel, policy)
+  const prev = tierOfModel(current.prevMainModel, policy)
+  if (base === null || prev === null || order.indexOf(prev) >= order.indexOf(base)) return null
+  const floor = policy.main.stickyFloorTier ?? 'balanced'
+  const tier = order.indexOf(prev) < order.indexOf(floor) ? floor : prev
+  return order.indexOf(tier) < order.indexOf(base) ? policy.tiers[tier] : null
+}
+
+function switchedMainModel(decision: Decision, current: Current, policy: Policy): string | null {
   if (!policy.main.routeModel) return null
   if (decision.advisory || decision.placement !== 'inline') return null
   const guard = policy.main.modelSwitchGuard === true

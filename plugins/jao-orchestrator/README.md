@@ -87,6 +87,9 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 | `locale` | `ko` | Question set and hint language (`ko` or `en`) |
 | `contextWindow` | `4` | Previous user requests sent for topic continuity (0 = only the prompt leaves) |
 | `minKindConfidence` | `0.5` | Below this the request is left alone |
+| `holdLowerMainModel` | `false` | On: after a lower-model turn, a turn that is neither deep nor risky stays on the lower model |
+| `raiseEffortOnlyDeep` | `true` | Raise above the session's effort only for deep or risky turns (the key-less built-in classifier is exempt) |
+| `minRouteProbability` | `0.6` | An uncertain kind is still decided when the kinds sharing one route reach this probability; `0` turns it off |
 | `timeoutMs` | `1200` | Classification latency budget |
 | `approvalContext` | `true` | D-011: on a short approval ("go ahead") send the assistant's last message tail as `state.offer` |
 
@@ -102,6 +105,7 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 | `routeMainModelUp` | `true` | D-025: a turn decided to need a tier above the session's model runs on that tier's model (haiku session + analysis → opus), then returns. Off: the guard never raises |
 | `stickyMainModel` | `true` | D-015: an undecided turn keeps the previous turn's lower model (never below sonnet, only while depth < `stickyMaxDepth`) |
 | `stickyMaxDepth` | `1.0` | Depth ceiling for `stickyMainModel` |
+| `proseEffortCap` | `off` | D-026: `high` keeps an analyze/plan turn whose product is prose from being raised to xhigh when its depth score does not call for it (in practice, plan turns with an unsure depth). Deep (depth ≥ 2.5) and risky turns are exempt, and a session already above the cap is not lowered |
 | `delegateEffort` | `medium` | D-011: main loop's effort on delegate/background turns (`low` · `medium` · `high` · `xhigh`) |
 
 ### Delegation and hints

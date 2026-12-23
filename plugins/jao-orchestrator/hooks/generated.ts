@@ -2,12 +2,12 @@
 // Edit the spec files and run `python tools/sync_intents.py`.
 import type { IntentSet, Locale, Policy, Vector } from './types'
 
-export const SPEC_VERSION = "0.5.0"
+export const SPEC_VERSION = "0.6.0"
 
 /** The Jev question sets, by locale (spec/intents.*.json). */
 export const INTENTS: Record<Locale, IntentSet> = {
   ko: {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "locale": "ko",
     "jev_model": "jev-1.14.0",
     "approval_cues": [
@@ -108,7 +108,7 @@ export const INTENTS: Record<Locale, IntentSet> = {
     }
   },
   en: {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "locale": "en",
     "jev_model": "jev-1.14.0",
     "approval_cues": [
@@ -193,7 +193,7 @@ export const INTENTS: Record<Locale, IntentSet> = {
 
 /** The default routing policy (spec/routing-policy.default.json). */
 export const DEFAULT_POLICY: Policy = {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "tiers": {
     "fast": "haiku",
     "balanced": "sonnet",
@@ -215,6 +215,7 @@ export const DEFAULT_POLICY: Policy = {
   ],
   "thresholds": {
     "minKindConfidence": 0.5,
+    "minRouteProbability": 0.6,
     "minDepthConfidence": 0.5,
     "minUpgradeConfidence": 0.3,
     "minDowngradeConfidence": 0.6,
@@ -341,7 +342,10 @@ export const DEFAULT_POLICY: Policy = {
     "modelSwitchUp": true,
     "stickyModel": true,
     "stickyMaxDepth": 1.0,
-    "stickyFloorTier": "balanced"
+    "stickyFloorTier": "balanced",
+    "proseEffortCap": null,
+    "raiseOnlyDeep": true,
+    "holdLowerModel": false
   },
   "roles": {
     "scout": {
@@ -594,6 +598,11 @@ export const VECTORS: readonly Vector[] = [
   },
   {
     "id": "analyze-light-inline-high",
+    "policy": {
+      "main": {
+        "raiseOnlyDeep": false
+      }
+    },
     "answers": {
       "kind": "analyze",
       "kindConf": 0.99,
@@ -1259,7 +1268,8 @@ export const VECTORS: readonly Vector[] = [
     "policy": {
       "main": {
         "routeModel": true,
-        "modelSwitchGuard": true
+        "modelSwitchGuard": true,
+        "raiseOnlyDeep": false
       }
     },
     "answers": {
@@ -1722,6 +1732,516 @@ export const VECTORS: readonly Vector[] = [
     "expect": {
       "decided": false,
       "stickyModel": "sonnet"
+    }
+  },
+  {
+    "id": "prose-cap-off-by-default",
+    "policy": {
+      "main": {
+        "raiseOnlyDeep": false
+      }
+    },
+    "answers": {
+      "kind": "plan",
+      "kindConf": 0.96,
+      "depth": 0.86,
+      "depthConf": 0.48,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "placement": "inline",
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "prose-cap-shallow-plan-high",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high",
+        "raiseOnlyDeep": false
+      }
+    },
+    "answers": {
+      "kind": "plan",
+      "kindConf": 0.96,
+      "depth": 0.86,
+      "depthConf": 0.48,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "placement": "inline",
+      "effort": "high",
+      "mainEffort": "high"
+    }
+  },
+  {
+    "id": "prose-cap-never-lowers-main",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high"
+      }
+    },
+    "answers": {
+      "kind": "plan",
+      "kindConf": 0.96,
+      "depth": 0.86,
+      "depthConf": 0.48,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "xhigh",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "effort": "high",
+      "mainEffort": null
+    }
+  },
+  {
+    "id": "prose-cap-deep-exempt",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high"
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 2.89,
+      "depthConf": 0.89,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.95,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "placement": "inline",
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "prose-cap-risky-exempt",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high"
+      }
+    },
+    "answers": {
+      "kind": "plan",
+      "kindConf": 0.96,
+      "depth": 0.86,
+      "depthConf": 0.48,
+      "heavy": 0.2,
+      "risky": 0.9,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "placement": "inline",
+      "confirm": true,
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "prose-cap-non-prose-exempt",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high",
+        "raiseOnlyDeep": false
+      }
+    },
+    "answers": {
+      "kind": "plan",
+      "kindConf": 0.96,
+      "depth": 0.86,
+      "depthConf": 0.48,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.38,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "prose-cap-main-is-top-exempt",
+    "policy": {
+      "main": {
+        "proseEffortCap": "high"
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 2.0,
+      "depthConf": 0.7,
+      "heavy": 0.9,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "placement": "inline",
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "prose-cap-expert-exempt",
+    "policy": {
+      "main": {
+        "proseEffortCap": "medium"
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 2.0,
+      "depthConf": 0.7,
+      "heavy": 0.9,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-sonnet-5-5"
+    },
+    "expect": {
+      "placement": "delegate",
+      "role": "expert",
+      "effort": "high"
+    }
+  },
+  {
+    "id": "prose-cap-lowering-still-works",
+    "policy": {
+      "main": {
+        "proseEffortCap": "medium"
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 1.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "max",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "effort": "medium",
+      "mainEffort": "high"
+    }
+  },
+  {
+    "id": "route-prob-off",
+    "policy": {
+      "thresholds": {
+        "minRouteProbability": null
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.3,
+      "depth": 1.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8,
+      "probabilities": {
+        "analyze": 0.4,
+        "plan": 0.35,
+        "chat": 0.25
+      }
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "decided": false
+    }
+  },
+  {
+    "id": "route-prob-decides",
+    "policy": {
+      "thresholds": {
+        "minRouteProbability": 0.6
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.3,
+      "depth": 1.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8,
+      "probabilities": {
+        "analyze": 0.4,
+        "plan": 0.35,
+        "chat": 0.25
+      }
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "kind": "analyze"
+    }
+  },
+  {
+    "id": "route-prob-below-floor",
+    "policy": {
+      "thresholds": {
+        "minRouteProbability": 0.6
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.3,
+      "depth": 1.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.93,
+      "continuity": 0.8,
+      "probabilities": {
+        "analyze": 0.3,
+        "chat": 0.25,
+        "operate": 0.25,
+        "research": 0.2
+      }
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "decided": false
+    }
+  },
+  {
+    "id": "raise-only-deep-holds-moderate",
+    "policy": {
+      "main": {
+        "raiseOnlyDeep": true
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 1.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "effort": "high",
+      "mainEffort": null
+    }
+  },
+  {
+    "id": "raise-only-deep-lets-deep",
+    "policy": {
+      "main": {
+        "raiseOnlyDeep": true
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 2.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "effort": "xhigh",
+      "mainEffort": "xhigh"
+    }
+  },
+  {
+    "id": "raise-only-deep-keeps-lowering",
+    "policy": {
+      "main": {
+        "raiseOnlyDeep": true
+      }
+    },
+    "answers": {
+      "kind": "chat",
+      "kindConf": 0.96,
+      "depth": 0.1,
+      "depthConf": 0.9,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "high",
+      "mainModel": "claude-fable-5-2"
+    },
+    "expect": {
+      "mainEffort": "low"
+    }
+  },
+  {
+    "id": "hold-lower-off-by-default",
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 1.7,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2",
+      "prevMainModel": "claude-sonnet-5-6"
+    },
+    "expect": {
+      "mainModel": null
+    }
+  },
+  {
+    "id": "hold-lower-keeps-moderate",
+    "policy": {
+      "main": {
+        "holdLowerModel": true
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 1.7,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2",
+      "prevMainModel": "claude-sonnet-5-6"
+    },
+    "expect": {
+      "mainModel": "sonnet"
+    }
+  },
+  {
+    "id": "hold-lower-returns-for-deep",
+    "policy": {
+      "main": {
+        "holdLowerModel": true
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 2.8,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2",
+      "prevMainModel": "claude-sonnet-5-6"
+    },
+    "expect": {
+      "mainModel": null
+    }
+  },
+  {
+    "id": "hold-lower-floor",
+    "policy": {
+      "main": {
+        "holdLowerModel": true
+      }
+    },
+    "answers": {
+      "kind": "analyze",
+      "kindConf": 0.96,
+      "depth": 1.7,
+      "depthConf": 0.75,
+      "heavy": 0.2,
+      "risky": 0.03,
+      "prose": 0.1,
+      "continuity": 0.8
+    },
+    "current": {
+      "mainEffort": "medium",
+      "mainModel": "claude-fable-5-2",
+      "prevMainModel": "claude-haiku-5-5"
+    },
+    "expect": {
+      "mainModel": "sonnet"
     }
   }
 ]

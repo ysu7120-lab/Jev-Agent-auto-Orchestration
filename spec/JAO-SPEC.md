@@ -1,4 +1,4 @@
-# JAO 표준 v0.5 — Jev 기반 에이전트 자동 오케스트레이션
+# JAO 표준 v0.6 — Jev 기반 에이전트 자동 오케스트레이션
 
 **JAO (Jev Agent Auto-Orchestration)** 는 의도 분류 모델 Jev(TypeSafe System One)로 요청을 분류해
 **어디서(배치) · 누가(역할) · 어떤 모델로(티어) · 얼마나 깊게(effort)** 처리할지 자동으로 정하는 표준이다.
@@ -158,15 +158,19 @@ flowchart TD
 | 단계 | 규칙 요약 |
 |---|---|
 | 1 | kind 없음 또는 `kindConf` < `minKindConfidence`(0.5) → 결정 없음 |
+| 1b | (기본 0.6, `0`·null 이면 끔) kind 가 불확실해도, 같은 결정(배치·역할·티어·effort·확인)을 내는 kind 들의 확률 합이 `minRouteProbability` 이상이면 그 결정을 채택. kind 는 그중 확률이 가장 큰 것, `kindConf` 는 원래 값 |
 | 2 | 플래그 계산(임계 0.7 / continuity 0.3 / depth 2.5·0.5) |
 | 3·3a | 기본 배치·티어·역할, effort = 깊이 점수(신뢰도 ≥ 0.5)로 `floor(x+0.5)`. 위임 기본은 heavy 일 때만 |
 | 4~6 | 역할 선택(prose → heavy → deep → offTopic 중 첫 하나), 위임 조건, 주제 전환은 session(실질) / delegate(가벼움) |
 | 7~9 | deep 티어 ↑ · shallow ↓, risky 는 deep·high·확인·inline, `neverDelegate` |
 | 9a | expert 는 메인 티어 이상. 메인이 최상위면 위임 대신 inline·xhigh |
 | 10 | 메인 effort: 올림 신뢰도 ≥ 0.3, 내림 ≥ 0.6 |
+| 10c | (옵션, 기본 끔, D-029 `main.holdLowerModel`) 낮은 모델 턴 다음의 deep·risky 가 아닌 inline 턴은 세션 모델로 올라가지 않고 낮은 모델(하한 balanced)에 머묾 |
+| 10′ | (기본 켬, D-028 `main.raiseOnlyDeep`) 메인이 직접 하는 턴은 deep·risky(또는 9a)이거나 advisory 결정일 때만 세션 effort 위로 올림. 내리기는 그대로 |
 | 10a | 메인 모델: inline 일 때만. 결정 티어 < 메인이면 내림(deep 턴 제외, `modelSwitchGuard`), 결정 티어 > 메인이면 그 턴만 올림(`modelSwitchUp`) |
 | 10b | 결정 없음 턴: 직전 낮은 모델 유지(depth < 1.0, 하한 balanced). `prevMainModel` 은 세션 상태로 유지 |
 | 11 | 서브에이전트 model·effort·agent. 로스터에 없는 역할은 위임하지 않음 |
+| 11a | (옵션, 기본 끔) 메인이 직접 하는 글 결과물 analyze·plan 턴은 `proseEffortCap` 위로 올리지 않음. deep·risky 턴과 9a 로 올린 턴은 제외 |
 
 - **비대칭 임계값**: 내릴 때 더 확신을 요구한다(상향 실수보다 하향 실수가 더 비쌈).
 - **신뢰도 없는 분류기**: effort 상향과 위임 *제안* 만, 하향·강제 없음.

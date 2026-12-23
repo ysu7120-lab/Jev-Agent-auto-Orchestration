@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.12.4-059669" alt="version 0.12.4" />
+  <img src="https://img.shields.io/badge/version-0.13.0-059669" alt="version 0.13.0" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
   <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
@@ -308,7 +308,7 @@ Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 �
 | **한국어** | 영어 기준. CJK 점수가 낮다고 밝힌 곳도 있음 | 한국어 질문 세트가 분류의 정의, 40/40 실측 |
 | **비개발 업무** | 코딩 작업 서술이 중심 | 업무 성격 8종(보고서·번역·조사 포함) |
 | **형태** | 프록시(`ANTHROPIC_BASE_URL` 점유)가 많음 | 플러그인 훅. 설치만 하면 됨 |
-| **표준** | 조사한 범위에서는 구현만 확인 | 하네스 독립 규격 + 준수 벡터 50개 |
+| **표준** | 조사한 범위에서는 구현만 확인 | 하네스 독립 규격 + 준수 벡터 64개 |
 
 ---
 
@@ -391,9 +391,9 @@ Jev 를 쓰는 모델 라우터는 이미 여럿 있습니다. 조사한 23개 �
 spec/                         표준 (하네스 독립)
   JAO-SPEC.md                 규격 본문 (한국어) · JAO-SPEC.en.md 영어 요약
   intents.ko.json / .en.json  Jev 질문 세트: 분류의 정의 (한국어 기본, 어미 단서 포함 · 영어 세트 동일 구조)
-  routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.5.0)
-  vectors.json                준수 벡터 50개: 어떤 구현이든 통과해야 함
-plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.12.4)
+  routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.6.0)
+  vectors.json                준수 벡터 64개: 어떤 구현이든 통과해야 함
+plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.13.0)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer

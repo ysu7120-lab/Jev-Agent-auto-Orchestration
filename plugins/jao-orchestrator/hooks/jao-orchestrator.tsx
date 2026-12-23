@@ -125,7 +125,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.12.4'
+const PLUGIN_VERSION = '0.13.0'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -301,6 +301,7 @@ function readConfig(options: Record<string, unknown>): Config {
     thresholds: {
       ...DEFAULT_POLICY.thresholds,
       minKindConfidence: number('minKindConfidence', DEFAULT_POLICY.thresholds.minKindConfidence, 0, 1),
+      minRouteProbability: number('minRouteProbability', DEFAULT_POLICY.thresholds.minRouteProbability ?? 0, 0, 1) || null,
     },
     main: {
       ...DEFAULT_POLICY.main,
@@ -314,6 +315,10 @@ function readConfig(options: Record<string, unknown>): Config {
       modelSwitchUp: flag('routeMainModelUp', DEFAULT_POLICY.main.modelSwitchUp ?? false),
       stickyModel: flag('stickyMainModel', DEFAULT_POLICY.main.stickyModel ?? false),
       stickyMaxDepth: number('stickyMaxDepth', DEFAULT_POLICY.main.stickyMaxDepth ?? 1.0, 0),
+      // D-026 option (§5 11a), off by default: a prose analyze/plan turn that is neither deep nor risky is not raised past this
+      holdLowerModel: flag('holdLowerMainModel', DEFAULT_POLICY.main.holdLowerModel ?? false),
+      raiseOnlyDeep: flag('raiseEffortOnlyDeep', DEFAULT_POLICY.main.raiseOnlyDeep ?? false),
+      proseEffortCap: options.proseEffortCap === 'off' ? null : options.proseEffortCap === 'high' ? 'high' : (DEFAULT_POLICY.main.proseEffortCap ?? null),
     },
     // D-011 options, all off by default: see docs/DECISIONS.md
     handback: { ...DEFAULT_POLICY.handback, relayVerbatim: flag('relayHandback', DEFAULT_POLICY.handback.relayVerbatim ?? false) },
@@ -873,7 +878,7 @@ function statusText(config: Config, state: State, enabled: boolean): string {
     `JAO ${PLUGIN_VERSION} (spec ${SPEC_VERSION}) · ${enabled ? 'on' : 'off'} · mode ${config.mode} · locale ${config.locale} · question set ${config.specHash}`,
     `backend: ${config.provider === 'typesafe' ? `typesafe ${config.url} (${config.jevModel}${config.classifySamples > 1 ? ` × ${config.classifySamples} samples` : ''})` : 'built-in classifier (advisory only)'}${state.breaker.open ? ' · BREAKER OPEN (passthrough; /jao on resets)' : ''}`,
     `tiers: fast=${p.tiers.fast} balanced=${p.tiers.balanced} deep=${p.tiers.deep} apex=${p.tiers.apex}${p.apexEnabled ? '' : ' (off)'}`,
-    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} modelUp=${config.policy.main.modelSwitchUp === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} contextWindow=${config.contextWindow}`,
+    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} modelUp=${config.policy.main.modelSwitchUp === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} proseEffortCap=${config.policy.main.proseEffortCap ?? 'off'} raiseOnlyDeep=${config.policy.main.raiseOnlyDeep === true} holdLower=${config.policy.main.holdLowerModel === true} minRouteProbability=${config.policy.thresholds.minRouteProbability ?? 'off'} contextWindow=${config.contextWindow}`,
     `session: ${state.child && !config.routeChildSessions ? 'child of another session · standing down (routeChildSessions)' : state.child ? 'child of another session · routed (routeChildSessions)' : state.launched ? `opened by another session${config.keepLaunchedModel ? ' · main model and effort kept as launched (keepLaunchedModel)' : ''}` : 'the person\'s own'}`,
     ...(state.restore ? [`main model: ${state.restore} (the engine resumed this session on ${state.firstModel}, the last turn's model; restoreMainModel)`] : []),
     `ledger: ${config.recordStats ? (state.ledgerFile || '(resolved on first write)') : 'off (recordStats)'}`,
@@ -1408,7 +1413,8 @@ export const register: Register = (on, options) => {
     const effort = mainEffortFor(decision, { mainEffort: e.effort }, config.policy)
     if (effort) change.effort = effort
     // §5 10a: the main model for this turn (routeMainModel; the D-013 guard keeps hard turns on the user's model, D-025 raises a turn that needs more)
-    const model = mainModelFor(decision, { mainModel: main, mainEffort: e.effort }, config.policy)
+    const held = config.policy.main.holdLowerModel === true ? await readPrevMainModel($, state) : null
+    const model = mainModelFor(decision, { mainModel: main, mainEffort: e.effort, prevMainModel: held }, config.policy)
     if (model) change.model = model
     const applied = own && !change.model ? { ...change, model: own } : change
     state.applied = Object.keys(applied).length > 0 ? applied : null
