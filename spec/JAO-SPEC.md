@@ -166,6 +166,7 @@ flowchart TD
 | 9a | expert 는 메인 티어 이상. 메인이 최상위면 위임 대신 inline·xhigh |
 | 10 | 메인 effort: 올림 신뢰도 ≥ 0.3, 내림 ≥ 0.6 |
 | 10c | (옵션, 기본 끔, D-029 `main.holdLowerModel`) 낮은 모델 턴 다음의 deep·risky 가 아닌 inline 턴은 세션 모델로 올라가지 않고 낮은 모델(하한 balanced)에 머묾 |
+| 10d | (기본 켬, D-030 `main.cacheRefresh`) 메인보다 낮은 모델로 도는 턴의 도구 반복 중, 살아 있는 메인 모델 캐시가 `afterRequests`(5)회 연속 쓰이지 않았으면 다음 요청 하나를 메인 모델로 보낸다. 메인 모델의 턴이 다시 올 때까지 최대 `maxInRow`(2)회. 턴의 첫 요청은 대상이 아니고, 캐시가 없거나 만료됐거나 이미 조회 범위(20블록)를 벗어났으면 하지 않는다 |
 | 10′ | (기본 켬, D-028 `main.raiseOnlyDeep`) 메인이 직접 하는 턴은 deep·risky(또는 9a)이거나 advisory 결정일 때만 세션 effort 위로 올림. 내리기는 그대로 |
 | 10a | 메인 모델: inline 일 때만. 결정 티어 < 메인이면 내림(deep 턴 제외, `modelSwitchGuard`), 결정 티어 > 메인이면 그 턴만 올림(`modelSwitchUp`) |
 | 10b | 결정 없음 턴: 직전 낮은 모델 유지(depth < 1.0, 하한 balanced). `prevMainModel` 은 세션 상태로 유지 |

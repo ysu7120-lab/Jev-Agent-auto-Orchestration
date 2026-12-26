@@ -1,6 +1,6 @@
 {
   "name": "jao-orchestrator",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "JAO (Jev Agent Auto-Orchestration) reference implementation. Classifies every prompt with TypeSafe's Jev decision model — kind of work, reasoning depth, reading load, risk, prose vs code, topic continuity — and decides where it runs (main loop, a roster subagent, a background subagent, or a new session), on which model tier and at what effort. Korean-first question set with an English set; protects the main session's context by delegating heavy and off-topic work and capping what comes back.",
   "author": {
     "name": "Jev-Agent-auto-orchestration contributors"
@@ -165,6 +165,12 @@
       "title": "Stay on the lower model for moderate turns",
       "description": "Off by default. After a turn on a lower model, a turn that is neither deep nor risky stays there (at least the balanced tier) instead of returning to your model, which saves writing the context into its cache again. Such turns are then answered by the lower model.",
       "default": false
+    },
+    "keepMainCache": {
+      "type": "boolean",
+      "title": "Keep your model's prompt cache during lower-model turns",
+      "description": "On by default. Each model has its own prompt cache, and the API finds it only within the last 20 content blocks. When a turn on a lower model makes five requests in a row, the next one runs on your model, so that returning to it writes only what was added instead of the whole conversation. At most twice until your model has a turn of its own. No extra request is made.",
+      "default": true
     },
     "raiseEffortOnlyDeep": {
       "type": "boolean",

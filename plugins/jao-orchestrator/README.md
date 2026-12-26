@@ -88,6 +88,7 @@ Options live under `pluginConfigs.<plugin id>.options` in `~/.claude/settings.js
 | `contextWindow` | `4` | Previous user requests sent for topic continuity (0 = only the prompt leaves) |
 | `minKindConfidence` | `0.5` | Below this the request is left alone |
 | `holdLowerMainModel` | `false` | On: after a lower-model turn, a turn that is neither deep nor risky stays on the lower model |
+| `keepMainCache` | `true` | D-030: after five requests in a row on a lower model, the next one runs on your model so its prompt cache stays within the API's lookback (at most twice per absence; no extra request) |
 | `raiseEffortOnlyDeep` | `true` | Raise above the session's effort only for deep or risky turns (the key-less built-in classifier is exempt) |
 | `minRouteProbability` | `0.6` | An uncertain kind is still decided when the kinds sharing one route reach this probability; `0` turns it off |
 | `timeoutMs` | `1200` | Classification latency budget |

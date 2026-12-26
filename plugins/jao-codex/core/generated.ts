@@ -345,7 +345,12 @@ export const DEFAULT_POLICY: Policy = {
     "stickyFloorTier": "balanced",
     "proseEffortCap": null,
     "raiseOnlyDeep": true,
-    "holdLowerModel": false
+    "holdLowerModel": false,
+    "cacheRefresh": {
+      "enabled": true,
+      "afterRequests": 5,
+      "maxInRow": 2
+    }
   },
   "roles": {
     "scout": {

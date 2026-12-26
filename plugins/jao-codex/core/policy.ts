@@ -411,6 +411,55 @@ export function restoredMainModel(
   return kept.base
 }
 
+/**
+ * What the main loop's requests left in each model's prompt cache, by model id
+ * (D-030): when the cache lapses and the request that last used it.
+ */
+export interface CacheRecord {
+  /** Main-loop requests of the conversation so far. */
+  request: number
+  /** Refreshes (§5 10d) since a turn last ran on the session's model. */
+  refreshed: number
+  models: Record<string, { expiresAt: number; request: number }>
+}
+
+/** Adds one main-loop request, as the API reported it. */
+export function recordCache(
+  record: CacheRecord | null,
+  usage: { model: string; cache_read_input_tokens: number; cache_creation_input_tokens: number; ephemeral_1h_input_tokens?: number },
+  now: number,
+): CacheRecord {
+  const request = (record?.request ?? 0) + 1
+  const models = { ...(record?.models ?? {}) }
+  const before = models[usage.model]
+  if (usage.cache_read_input_tokens + usage.cache_creation_input_tokens > 0) {
+    // a request that only read does not tell the lifetime; the shorter one is assumed, never less than what is left
+    const ttl = (usage.ephemeral_1h_input_tokens ?? 0) > 0 ? 3_600_000 : 300_000
+    models[usage.model] = { expiresAt: Math.max(now + ttl, before?.expiresAt ?? 0), request }
+  } else delete models[usage.model]
+  return { request, refreshed: record?.refreshed ?? 0, models }
+}
+
+/**
+ * §5 10d (D-030): whether this step of a lower-model turn runs on the session's
+ * model instead, to keep that model's cache. Each model has its own cache, and
+ * the API finds one only within 20 content blocks: after about six requests on
+ * another model the session model's cache is out of reach, and its next turn
+ * writes the whole conversation again. One request in time writes only what was
+ * added. Nothing to keep (lapsed, already out of reach, unknown) → false.
+ */
+export function refreshesMainCache(record: CacheRecord | null, mainModel: string | null, running: string | undefined, now: number, policy: Policy): boolean {
+  const rule = policy.main.cacheRefresh
+  if (!rule?.enabled || !record || !mainModel || !running || record.refreshed >= rule.maxInRow) return false
+  const base = tierOfModel(mainModel, policy)
+  const tier = tierOfModel(running, policy)
+  if (base === null || tier === null || policy.tierOrder.indexOf(tier) >= policy.tierOrder.indexOf(base)) return false
+  const kept = Object.entries(record.models).find(([id]) => tierOfModel(id, policy) === base)?.[1]
+  if (!kept || kept.expiresAt <= now) return false
+  const away = record.request - kept.request
+  return away >= rule.afterRequests && away <= rule.afterRequests + 1
+}
+
 /** The policy's alias for a model id (`claude-sonnet-5-5` → `sonnet`); the id itself when it names no tier. */
 export function aliasOfModel(model: string, policy: Policy): string {
   const tier = tierOfModel(model, policy)

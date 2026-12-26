@@ -135,6 +135,8 @@ export interface Policy {
     raiseOnlyDeep?: boolean
     /** D-029: after a lower-model turn, keep a turn that is neither deep nor risky on the lower model. */
     holdLowerModel?: boolean
+    /** D-030 (§5 10d): keep the session model's prompt cache within reach while a turn runs on a lower model. */
+    cacheRefresh?: { enabled: boolean; afterRequests: number; maxInRow: number }
   }
   roles: Record<string, RoleSpec>
   handback: {

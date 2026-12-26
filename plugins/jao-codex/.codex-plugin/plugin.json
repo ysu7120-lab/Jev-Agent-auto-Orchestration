@@ -1,6 +1,6 @@
 {
   "name": "jao-codex",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "JAO for Codex CLI: classifies every request with TypeSafe's Jev and picks the main model and effort per turn, through the `jao-codex` command this plugin sets up.",
   "author": { "name": "Jev-Agent-auto-orchestration contributors" },
   "homepage": "https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration",

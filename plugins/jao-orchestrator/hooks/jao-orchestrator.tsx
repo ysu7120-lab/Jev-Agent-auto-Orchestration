@@ -66,7 +66,7 @@
  * machine. The key comes from the plugin's `typesafeApiKey` option only.
  */
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderNode } from 'claude-code'
+import type { EngineInterface, HookStream, Register, RenderNode, TurnStepChunk, TurnStepResult } from 'claude-code'
 import { DEFAULT_POLICY, INTENTS, SPEC_VERSION } from './generated'
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, averageAnswers, builtinAnswers, endpoint, parseAnswers, requestBody, requestHeaders } from './jev'
 import { askBody, parseWireAnswers } from './jev-ask'
@@ -104,9 +104,12 @@ import {
   pendingDecisions,
   isTypedRequest,
   recentFrom,
+  recordCache,
+  refreshesMainCache,
   stripReminders,
   summaryLine,
 } from './policy'
+import type { CacheRecord } from './policy'
 import type { Answers, Decision, Effort, IntentSet, LedgerRow, Locale, Mode, Policy } from './types'
 import type { BandState } from '../types'
 import {
@@ -125,7 +128,7 @@ import type { AgentNote } from './ui-text'
 const TAG = '[jao]'
 const ROSTER_PREFIX = 'jao-orchestrator:'
 /** The plugin's own version (plugin.json); SPEC_VERSION is the standard's. */
-const PLUGIN_VERSION = '0.13.0'
+const PLUGIN_VERSION = '0.13.1'
 const CONTEXT_CHARS = 160
 /** How much of the assistant's last message goes out as `state.offer` on a short approval (D-011). */
 const OFFER_CHARS = 300
@@ -140,6 +143,8 @@ const bandNumbers = atom({ plugin: 'jao-orchestrator', key: 'bandNumbers' } as c
 const BAND_HIDDEN_KEY = 'jao.bandHidden'
 /** §5 10b input: the previous turn's main model, kept with the conversation (each `-p --resume` turn is a new process). */
 const PREV_MAIN_MODEL = { plugin: 'jao-orchestrator', key: 'prevMainModel' } as const
+/** §5 10d input: which models still have this conversation cached, kept with it like the model above (D-030). */
+const CACHE_RECORD = { plugin: 'jao-orchestrator', key: 'cacheRecord' } as const
 /** Whether the previous request's hint sent the work elsewhere, kept with the conversation like the model above. */
 const PREV_HINT_AWAY = { plugin: 'jao-orchestrator', key: 'prevHintAway' } as const
 /** D-024: another session opened this one through the app's session tool; kept with the conversation (a resumed session reads it back). */
@@ -261,6 +266,8 @@ interface State {
   conversation: string | null | undefined
   /** What was last written as PREV_MAIN_MODEL, so an unchanged value is not written again. */
   keptWritten: string | null
+  /** D-030: the prompt caches of this conversation; undefined until read back from it. */
+  cacheRecord: CacheRecord | null | undefined
   /** The last hint told the model to delegate or open a session; null until read from the conversation. */
   prevHintAway: boolean | null
   /** The last prompt's classifier answers, kept for an undecided turn's §5 10b check; cleared once the turn consumes them. */
@@ -317,6 +324,8 @@ function readConfig(options: Record<string, unknown>): Config {
       stickyMaxDepth: number('stickyMaxDepth', DEFAULT_POLICY.main.stickyMaxDepth ?? 1.0, 0),
       // D-026 option (§5 11a), off by default: a prose analyze/plan turn that is neither deep nor risky is not raised past this
       holdLowerModel: flag('holdLowerMainModel', DEFAULT_POLICY.main.holdLowerModel ?? false),
+      // D-030 (§5 10d): one step of a long lower-model turn on the session's model keeps that model's prompt cache
+      ...(DEFAULT_POLICY.main.cacheRefresh ? { cacheRefresh: { ...DEFAULT_POLICY.main.cacheRefresh, enabled: flag('keepMainCache', DEFAULT_POLICY.main.cacheRefresh.enabled) } } : {}),
       raiseOnlyDeep: flag('raiseEffortOnlyDeep', DEFAULT_POLICY.main.raiseOnlyDeep ?? false),
       proseEffortCap: options.proseEffortCap === 'off' ? null : options.proseEffortCap === 'high' ? 'high' : (DEFAULT_POLICY.main.proseEffortCap ?? null),
     },
@@ -665,7 +674,7 @@ async function notePrevMainModel($: EngineInterface, state: State, model: string
  * process; a model the person picks afterwards (`/model`) stands.
  */
 async function sessionModel($: EngineInterface, config: Config, state: State, engineModel: string | undefined): Promise<string | undefined> {
-  if (!engineModel || !config.policy.main.routeModel || !config.restoreMainModel) return engineModel
+  if (!engineModel || !config.policy.main.routeModel) return engineModel
   let conversation: string | null = null
   try {
     conversation = (await $.session.info()).transcriptPath ?? null
@@ -679,9 +688,11 @@ async function sessionModel($: EngineInterface, config: Config, state: State, en
       state.restore = null
       state.prevMainModel = null
       state.keptWritten = null
+      state.cacheRecord = undefined
     }
     state.conversation = conversation
   }
+  if (!config.restoreMainModel) return engineModel
   if (state.firstModel === null) {
     state.firstModel = engineModel
     let kept: { model?: string; base?: string } | null = null
@@ -701,6 +712,39 @@ async function sessionModel($: EngineInterface, config: Config, state: State, en
     state.restore = null
   }
   return state.restore ?? engineModel
+}
+/** D-030: this conversation's cache record, from memory first, else as the last process left it. */
+async function readCacheRecord($: EngineInterface, state: State): Promise<CacheRecord | null> {
+  if (state.cacheRecord !== undefined) return state.cacheRecord
+  try {
+    state.cacheRecord = (await $.state.get(CACHE_RECORD)).value ?? null
+  } catch {
+    state.cacheRecord = null
+  }
+  return state.cacheRecord
+}
+
+/** D-030: this turn runs on the session's own model, so the refreshes start over. */
+async function mainTurn($: EngineInterface, state: State): Promise<void> {
+  const record = await readCacheRecord($, state)
+  if (record?.refreshed) state.cacheRecord = { ...record, refreshed: 0 }
+}
+
+/**
+ * D-030: sends the step on and notes which model's cache its request used.
+ * Written to the conversation after the turn's last request, not on every
+ * tool call.
+ */
+async function* tracked($: EngineInterface, state: State, stream: HookStream<TurnStepChunk, TurnStepResult>): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const result = yield* stream
+  if (!result?.usage) return result
+  try {
+    state.cacheRecord = recordCache(await readCacheRecord($, state), result.usage, await $.clock.now())
+    if (result.toolUses.length === 0) await $.state.set(CACHE_RECORD, state.cacheRecord, { lasts: 'transcript' })
+  } catch {
+    // bookkeeping never touches the turn
+  }
+  return result
 }
 /** Whether a delegation hint is still the last word in the conversation: memory first, else the value kept with it. */
 async function readPrevHintAway($: EngineInterface, state: State): Promise<boolean> {
@@ -878,7 +922,7 @@ function statusText(config: Config, state: State, enabled: boolean): string {
     `JAO ${PLUGIN_VERSION} (spec ${SPEC_VERSION}) · ${enabled ? 'on' : 'off'} · mode ${config.mode} · locale ${config.locale} · question set ${config.specHash}`,
     `backend: ${config.provider === 'typesafe' ? `typesafe ${config.url} (${config.jevModel}${config.classifySamples > 1 ? ` × ${config.classifySamples} samples` : ''})` : 'built-in classifier (advisory only)'}${state.breaker.open ? ' · BREAKER OPEN (passthrough; /jao on resets)' : ''}`,
     `tiers: fast=${p.tiers.fast} balanced=${p.tiers.balanced} deep=${p.tiers.deep} apex=${p.tiers.apex}${p.apexEnabled ? '' : ' (off)'}`,
-    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} modelUp=${config.policy.main.modelSwitchUp === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} proseEffortCap=${config.policy.main.proseEffortCap ?? 'off'} raiseOnlyDeep=${config.policy.main.raiseOnlyDeep === true} holdLower=${config.policy.main.holdLowerModel === true} minRouteProbability=${config.policy.thresholds.minRouteProbability ?? 'off'} contextWindow=${config.contextWindow}`,
+    `switches: mainEffort=${config.routeMainEffort} mainModel=${config.routeMainModel} modelGuard=${config.policy.main.modelSwitchGuard === true} modelUp=${config.policy.main.modelSwitchUp === true} sticky=${config.policy.main.stickyModel === true} subagents=${config.routeSubagents} enforceRoster=${config.enforceRoster} hints=${config.injectHints} relay=${config.policy.handback.relayVerbatim === true} heavyOnly=${config.policy.modifiers.delegate?.baseRequiresHeavy === true} approval=${config.policy.approval?.sendOffer === true} delegateEffort=${config.policy.main.delegateEffort} proseEffortCap=${config.policy.main.proseEffortCap ?? 'off'} raiseOnlyDeep=${config.policy.main.raiseOnlyDeep === true} holdLower=${config.policy.main.holdLowerModel === true} keepMainCache=${config.policy.main.cacheRefresh?.enabled === true} minRouteProbability=${config.policy.thresholds.minRouteProbability ?? 'off'} contextWindow=${config.contextWindow}`,
     `session: ${state.child && !config.routeChildSessions ? 'child of another session · standing down (routeChildSessions)' : state.child ? 'child of another session · routed (routeChildSessions)' : state.launched ? `opened by another session${config.keepLaunchedModel ? ' · main model and effort kept as launched (keepLaunchedModel)' : ''}` : 'the person\'s own'}`,
     ...(state.restore ? [`main model: ${state.restore} (the engine resumed this session on ${state.firstModel}, the last turn's model; restoreMainModel)`] : []),
     `ledger: ${config.recordStats ? (state.ledgerFile || '(resolved on first write)') : 'off (recordStats)'}`,
@@ -1032,6 +1076,7 @@ export const register: Register = (on, options) => {
     restore: null,
     conversation: undefined,
     keptWritten: null,
+    cacheRecord: undefined,
     prevHintAway: null,
     lastAnswers: null,
     lastOffer: null,
@@ -1129,6 +1174,15 @@ export const register: Register = (on, options) => {
   // wrong hands the compaction back to the engine; with too small a saving the
   // engine summarises what the passes left.
   on('session.compact', async ($, e, next) => {
+    // D-030: a compacted conversation is a new prefix, so no model has it cached any more
+    if (config.mode !== 'off' && e.trigger !== 'precompute' && !e.agentId) {
+      state.cacheRecord = null
+      try {
+        await $.state.set(CACHE_RECORD, null, { lasts: 'transcript' })
+      } catch {
+        // bookkeeping never touches the compaction
+      }
+    }
     // Only the main conversation's own compactions (manual /compact, the engine's
     // threshold, a plugin's); a precompute would spend Jev calls for a result the
     // conversation may not keep, and a subagent's transcript is not the person's.
@@ -1348,9 +1402,17 @@ export const register: Register = (on, options) => {
     if (config.mode === 'off' || (await standsDown($, config, state))) return yield* next(e)
 
     // Every request after the first reuses what the turn settled on, so the
-    // effort does not change under the turn's own tool loop.
+    // effort does not change under the turn's own tool loop. The one exception
+    // is a step that keeps the session model's cache within reach (§5 10d).
     if (e.index > 0 && e.turnId === state.appliedTurnId) {
-      return yield* next(state.applied ? { ...e, ...state.applied } : e)
+      const applied = state.applied ? { ...e, ...state.applied } : e
+      const record = state.applied?.model ? await readCacheRecord($, state) : null
+      if (record && state.mainModel && refreshesMainCache(record, state.mainModel, state.applied?.model, await $.clock.now(), config.policy)) {
+        state.cacheRecord = { ...record, refreshed: record.refreshed + 1 }
+        if (config.logDecisions && config.logStyle !== 'plain') say($, config, '', `main loop → one step on ${state.mainModel} to keep its prompt cache (§5 10d)`)
+        return yield* tracked($, state, next({ ...applied, model: state.mainModel }))
+      }
+      return yield* tracked($, state, next(applied))
     }
 
     // `/jao off` and shadow mode route nothing: no decision, no continued or kept lower model. What is
@@ -1380,7 +1442,7 @@ export const register: Register = (on, options) => {
       if (e.model) state.mainModel = e.model
       state.lastAnswers = null
       await notePrevMainModel($, state, e.model ?? null, e.model ?? null, routes)
-      return yield* next(e)
+      return yield* tracked($, state, next(e))
     }
     // D-025: the session's own model. The engine's, unless it resumed the conversation on the last turn's.
     const main = await sessionModel($, config, state, e.model)
@@ -1398,14 +1460,16 @@ export const register: Register = (on, options) => {
       const model = keep ?? own
       if (!model) {
         await notePrevMainModel($, state, main ?? null, main ?? null, routes)
-        return yield* next(e)
+        await mainTurn($, state)
+        return yield* tracked($, state, next(e))
       }
       state.applied = { model }
       await notePrevMainModel($, state, model, main ?? null, routes)
       if (keep && config.logDecisions) {
         say($, config, mainLoopText({ model: keep }, config.locale), `main loop → model ${keep} (${continuation ? "a notification turn continues the previous turn's model, D-017" : "undecided turn keeps the previous turn's model, §5 10b"})`)
       }
-      return yield* next({ ...e, model })
+      if (!keep) await mainTurn($, state)
+      return yield* tracked($, state, next({ ...e, model }))
     }
     state.lastAnswers = null
 
@@ -1435,7 +1499,8 @@ export const register: Register = (on, options) => {
       if (Object.keys(shown).length > 0) say($, config, mainLoopText(shown, config.locale), technical)
       else if (config.logStyle !== 'plain') say($, config, '', technical)
     }
-    return yield* next(state.applied ? { ...e, ...state.applied } : e)
+    if (!model) await mainTurn($, state)
+    return yield* tracked($, state, next(state.applied ? { ...e, ...state.applied } : e))
   })
 
   // --- the desktop wrap-up question: what the user's next short approval will refer to (D-011)

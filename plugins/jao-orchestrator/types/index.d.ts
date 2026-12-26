@@ -47,8 +47,18 @@ export type BandState = {
  */
 export type PrevMainModel = { model: string; base?: string } | null
 
+/**
+ * Which models have this conversation in their prompt cache (D-030): lifetimes
+ * and request counts only.
+ */
+export type CacheRecordState = {
+  request: number
+  refreshed: number
+  models: Record<string, { expiresAt: number; request: number }>
+} | null
+
 declare module 'claude-code' {
   interface PluginState {
-    'jao-orchestrator': { band: BandState | null; bandNumbers: boolean; prevMainModel: PrevMainModel; prevHintAway: boolean; launched: boolean }
+    'jao-orchestrator': { band: BandState | null; bandNumbers: boolean; prevMainModel: PrevMainModel; cacheRecord: CacheRecordState; prevHintAway: boolean; launched: boolean }
   }
 }

@@ -158,7 +158,13 @@
     "stickyFloorTier": "balanced",
     "proseEffortCap": null,
     "raiseOnlyDeep": true,
-    "holdLowerModel": false
+    "holdLowerModel": false,
+    "cacheRefresh": {
+      "$comment": "D-030(§5 10d): 낮은 모델로 도는 턴에서 세션 모델이 afterRequests 번 연속 쉬면 다음 요청 하나를 세션 모델로 보내 그 캐시를 이어 둔다. API 는 캐시를 20블록 뒤까지만 찾으므로 더 오래 떠나 있으면 복귀 때 대화를 통째로 다시 쓴다(기록 803개: 다른 모델 요청 6회 이하 6%, 7회 이상 51%). 세션 모델의 턴이 다시 올 때까지 최대 maxInRow 번.",
+      "enabled": true,
+      "afterRequests": 5,
+      "maxInRow": 2
+    }
   },
   "roles": {
     "scout": {

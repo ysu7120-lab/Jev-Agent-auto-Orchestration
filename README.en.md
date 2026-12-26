@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.13.0-059669" alt="version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.13.1-059669" alt="version 0.13.1" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
 </p>
@@ -216,6 +216,7 @@ Turns with no decision (uncertain classification) **keep the previous turn's low
 - The floor is sonnet.
 - Anything that might be even slightly hard (depth ≥ 1.0) returns to the main model.
 - A turn that returns from a lower model rewrites the accumulated increment to cache at main-model prices, so avoiding unnecessary returns is the key to the savings.
+- When work on a lower model runs long, one request along the way goes to the main model to keep its cache alive (`keepMainCache`, D-030). Without it, the return rewrites the whole conversation, not just the increment.
 
 ### 2. Protecting the main context: read outside
 
@@ -363,7 +364,7 @@ spec/                         The standard (harness-independent)
   intents.en.json             Jev question set: the definition of classification
   routing-policy.default.json Default routing policy: the definition of decisions (0.6.0)
   vectors.json                64 conformance vectors: any implementation must pass them
-plugins/jao-orchestrator/     Claude Code reference implementation (conformance level L2, 0.13.0)
+plugins/jao-orchestrator/     Claude Code reference implementation (conformance level L2, 0.13.1)
   .claude-plugin/plugin.json  Manifest: options and defaults
   hooks/                      policy.ts (decisions) · jev.ts (API) · jao-orchestrator.tsx (hook) · session.ts (opening sessions) · ui-text.ts (user-facing text) · generated.ts (generated from spec), plus optional-feature modules
   agents/                     scout · worker · expert · writer

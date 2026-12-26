@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.13.0-059669" alt="version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.13.1-059669" alt="version 0.13.1" />
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-334155" alt="Claude Code plugin" />
   <img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4%20%EC%8B%A4%EC%B8%A1-40%2F40-2563eb" alt="한국어 실측 40/40" />
   <img src="https://img.shields.io/badge/license-MIT-64748b" alt="license MIT" />
@@ -277,6 +277,7 @@ JAO 가 모델 라우터가 아니라 오케스트레이션인 이유는 **요�
 - 하한은 sonnet 입니다.
 - 조금이라도 어려울 수 있는 질문(depth ≥ 1.0)은 메인 모델로 돌아갑니다.
 - 낮은 모델에서 메인 모델로 돌아오는 턴은 그동안 쌓인 증분을 메인 모델 단가로 캐시에 다시 쓰므로, 불필요한 복귀를 줄이는 것이 절약의 핵심입니다.
+- 낮은 모델의 작업이 길어지면 도중에 요청 하나를 메인 모델로 보내 메인 모델의 캐시를 이어 둡니다(`keepMainCache`, D-030). 그러지 않으면 돌아올 때 증분이 아니라 대화 전체를 다시 씁니다.
 
 <p align="center">
   <picture>
@@ -425,7 +426,7 @@ spec/                         표준 (하네스 독립)
   intents.ko.json / .en.json  Jev 질문 세트: 분류의 정의 (한국어 기본, 어미 단서 포함 · 영어 세트 동일 구조)
   routing-policy.default.json 기본 라우팅 정책: 결정의 정의 (0.6.0)
   vectors.json                준수 벡터 64개: 어떤 구현이든 통과해야 함
-plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.13.0)
+plugins/jao-orchestrator/     Claude Code 참조 구현 (준수 레벨 L2, 0.13.1)
   .claude-plugin/plugin.json  매니페스트: 옵션과 기본값
   hooks/                      policy.ts(결정) · jev.ts(API) · jao-orchestrator.tsx(훅) · session.ts(새 세션 열기) · ui-text.ts(사용자용 문구) · generated.ts(spec 생성물) 외 선택 기능 모듈
   agents/                     scout · worker · expert · writer
